@@ -3734,7 +3734,11 @@ class App(ctk.CTk):
 
 
 def main(startup_project=None):
-    ctk.set_appearance_mode(normalize_appearance_mode(self.appearance_mode_var.get()))
+    # Establish a valid CustomTkinter baseline before creating the root window.
+    # The user's saved application preference and the active project's theme are
+    # loaded by App._load() / App._open_project_path() and applied in App._ui().
+    # Do not read self here: main() is a module-level function, not an instance method.
+    ctk.set_appearance_mode('system')
     ctk.set_default_color_theme('blue')
     if sys.platform == 'win32':
         try:

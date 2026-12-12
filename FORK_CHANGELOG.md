@@ -1,5 +1,16 @@
 # Henkan Fan Edition (Henkan FE) — engineering changes
 
+## v1.1.0 startup hotfix
+
+- Fixed a startup crash in the module-level GUI `main()` function. It incorrectly tried to
+  read `self.appearance_mode_var` before an `App` instance existed, causing
+  `NameError: name 'self' is not defined` on launch (including the frozen Winlator build).
+- GUI startup now establishes a safe System appearance baseline and the `blue` widget theme
+  before creating the application. Saved application and project appearance preferences are
+  still loaded and applied by the existing `App` initialization flow.
+- Added display-independent startup regression tests for normal launch and opening a `.hpf`
+  project from the command line.
+
 ## v1.1.0 — Appearance and conversion workflow improvements
 
 - Refreshed the workspace with a lighter, more balanced surface palette, clearer hierarchy,
