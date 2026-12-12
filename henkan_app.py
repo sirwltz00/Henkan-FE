@@ -66,7 +66,8 @@ def _self_test():
 
 def main():
     from gui import main as gui_main
-    gui_main()
+    project_file = next((arg for arg in sys.argv[1:] if arg.lower().endswith('.hpf')), None)
+    gui_main(project_file)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from u2v.performance import configure_native_threads  # noqa: E402
+
+configure_native_threads()  # Set BLAS/OpenMP limits before importing NumPy-backed converter modules.
+
 from u2v import convert, dbtool_io, phonemes as P  # noqa: E402
 
 def _default_devkit_dir():

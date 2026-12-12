@@ -117,10 +117,11 @@ information that was never recorded.
 
 ## 6. Memory and validation
 
-The converter caches decoded audio and its features with an LRU budget of
-256 MiB. Large banks no longer cause the cache to grow without bound; a file
-that is evicted may be decoded and analysed again later, trading some time for
-predictable memory use.
+The converter caches decoded audio and its features with an LRU budget sized
+from currently available physical memory (128–1536 MiB by default). Large banks
+no longer cause the cache to grow without bound; a file that is evicted may be
+decoded and analysed again later, trading some time for predictable memory use.
+Set `HENKAN_AUDIO_CACHE_MB` to override the cache size (64–4096 MiB).
 
 Run the test suite on either Windows or a development host with:
 
@@ -157,3 +158,17 @@ editor.
   anchor is intentionally kept.
 - Spliced or repaired units remain approximations. Real recordings are
   preferable whenever a suitable unit exists.
+
+
+## Performance controls
+
+Henkan FE limits native BLAS/OpenMP worker threads to two by default. This reduces
+scheduling overhead for the converter's many short spectral operations, especially
+on mobile CPUs. Set `HENKAN_NUM_THREADS` to an integer from 1 to 16 to change this
+limit for a command-line run.
+
+The converter also sizes its decoded-WAV/feature cache from currently available
+physical memory (bounded to 128 MiB–1536 MiB). Set `HENKAN_AUDIO_CACHE_MB` to a
+value from 64 to 4096 to override the cache size. Larger caches can avoid repeated
+WAV decoding and feature extraction on voicebanks with many aliases sharing files;
+choose a smaller value when memory is constrained.

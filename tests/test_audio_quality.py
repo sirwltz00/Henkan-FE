@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from collections import OrderedDict
 from types import SimpleNamespace
 
@@ -316,6 +317,17 @@ class AdvancedAnalysis(unittest.TestCase):
             return converter.unit_score(candidate('take.wav'), 0)
 
         self.assertGreater(scorer(clean), scorer(clipped))
+
+
+class AdaptiveAudioCache(unittest.TestCase):
+    def test_cache_size_can_be_overridden_for_memory_constrained_systems(self):
+        from u2v.convert import _audio_cache_limit_bytes
+        with unittest.mock.patch.dict(os.environ, {'HENKAN_AUDIO_CACHE_MB': '128'}):
+            self.assertEqual(_audio_cache_limit_bytes(), 128 * 1024 * 1024)
+        with unittest.mock.patch.dict(os.environ, {'HENKAN_AUDIO_CACHE_MB': '99999'}):
+            self.assertEqual(_audio_cache_limit_bytes(), 4096 * 1024 * 1024)
+        with unittest.mock.patch.dict(os.environ, {'HENKAN_AUDIO_CACHE_MB': 'not-a-number'}):
+            self.assertGreaterEqual(_audio_cache_limit_bytes(), 128 * 1024 * 1024)
 
 
 if __name__ == '__main__':

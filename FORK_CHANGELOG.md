@@ -122,3 +122,15 @@ voicebank recordings with generated speech.
 - Kept `HenkanFE.exe` and `HenkanFEWorker.exe` at the root of the release ZIP so the GUI's existing same-folder worker lookup remains valid.
 - Stored each executable's bundled files in separate `_henkan_fe_gui_runtime/` and `_henkan_fe_worker_runtime/` folders to prevent file collisions. Updated CI smoke-test paths, local build instructions and user-facing extraction guidance.
 - A Windows CI run is still needed to validate the resulting frozen executables and test behavior under Winlator.
+
+
+## Worker performance, activity logging and UI fixes
+
+- HenkanFEWorker now prints an immediate task-start line and a flushed elapsed-time heartbeat every 30 seconds while a CLI or Audio QA job is running. Standard output/error are line-buffered so the GUI's Activity panel receives the messages promptly.
+- Vectorized the repeated RMS-window analysis used to detect vowel re-attacks. Interior WAV windows are measured in one NumPy operation; the original dither-preserving path remains in use at file edges.
+- Resized the PCM/feature LRU cache according to currently available physical memory (128–1536 MiB by default), with `HENKAN_AUDIO_CACHE_MB` for manual tuning. Repeated unit scores and atypical-timbre measurements are memoized.
+- Capped BLAS/OpenMP thread pools at two by default to reduce oversubscription in the converter's short spectral kernels. `HENKAN_NUM_THREADS` allows values from 1 to 16.
+- Wrapped Build singer DB and V3 → V2 pages in the existing vertical scroll container so their controls remain reachable on compact displays.
+- Loaded multiple window/taskbar icon sizes and regenerated the ICO from the 1024px source artwork for clearer Windows scaling.
+- Changed the GitHub Actions artifact upload to pass the assembled application directory directly. `upload-artifact` creates the downloadable ZIP, so the artifact no longer contains a second ZIP.
+- Added regression tests for the worker heartbeat, RMS-window numerical equivalence (including file edges), cache overrides and native-thread configuration.

@@ -15,6 +15,53 @@ MIN_SEG = 0.012
 _VQM_WAV_NAME = re.compile(r'^vqm_(\d+)\.wav$', re.IGNORECASE)
 
 
+def _audio_cache_limit_bytes():
+    """Pick a bounded PCM/feature cache size from free RAM.
+
+    HENKAN_AUDIO_CACHE_MB overrides the automatic setting (64–4096 MiB).
+    A larger cache avoids repeatedly decoding and analysing the same WAVs
+    when a voicebank contains many OTO entries that share recordings.
+    """
+    override = os.environ.get('HENKAN_AUDIO_CACHE_MB', '').strip()
+    if override:
+        try:
+            return max(64, min(4096, int(override))) * 1024 * 1024
+        except ValueError:
+            pass
+
+    available = None
+    try:
+        if os.name == 'nt':
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ('dwLength', ctypes.c_ulong),
+                    ('dwMemoryLoad', ctypes.c_ulong),
+                    ('ullTotalPhys', ctypes.c_ulonglong),
+                    ('ullAvailPhys', ctypes.c_ulonglong),
+                    ('ullTotalPageFile', ctypes.c_ulonglong),
+                    ('ullAvailPageFile', ctypes.c_ulonglong),
+                    ('ullTotalVirtual', ctypes.c_ulonglong),
+                    ('ullAvailVirtual', ctypes.c_ulonglong),
+                    ('ullAvailExtendedVirtual', ctypes.c_ulonglong),
+                ]
+
+            status = MEMORYSTATUSEX()
+            status.dwLength = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                available = int(status.ullAvailPhys)
+        else:
+            available = (int(os.sysconf('SC_AVPHYS_PAGES'))
+                         * int(os.sysconf('SC_PAGE_SIZE')))
+    except (AttributeError, OSError, TypeError, ValueError):
+        available = None
+
+    if available is None or available <= 0:
+        return 512 * 1024 * 1024
+    return max(128 * 1024 * 1024, min(1536 * 1024 * 1024, int(available * 0.20)))
+
+
 def discover_vqm_wavs(source):
     """Return numbered VQM WAVs from one file, a vqm/ folder, or a commercial bank root.
 
@@ -176,11 +223,13 @@ class Converter:
         self.skipped = []          # (alias, wav, reason)
         self._audio = OrderedDict()
         self._audio_cache_bytes = 0
-        # Feature matrices plus decoded PCM can be sizeable for multi-take banks.
-        # Bound the strong-reference cache and recompute least-recently-used files
-        # rather than allowing RAM use to grow with every WAV in the bank.
-        self._audio_cache_limit = 256 * 1024 * 1024
+        # Fit the cache to the machine's available RAM: more of a bank's shared
+        # recordings stay decoded/analysed, but usage remains bounded on small PCs.
+        self._audio_cache_limit = _audio_cache_limit_bytes()
         self._quality_cache = {}
+        self._unit_score_cache = {}
+        self._atypical_cache = {}
+        self.log('audio/feature cache limit: %d MiB' % (self._audio_cache_limit // (1024 * 1024)))
 
     def use_dictionary(self, d, extend=True):
         """Convert against the DB phonetic dictionary d, plus the phonemes this bank brings that it lacks:
@@ -1119,6 +1168,12 @@ class Converter:
 
     # -------------------------------------------------------------- scoring
     def unit_score(self, c, i):
+        score_cache = getattr(self, '_unit_score_cache', None)
+        if score_cache is None:
+            score_cache = self._unit_score_cache = {}
+        cache_key = (id(c), i)
+        if cache_key in score_cache:
+            return score_cache[cache_key]
         segs = c.segments()
         confidence = getattr(c, 'boundary_confidence', None) or []
         own_conf = confidence[i] if i < len(confidence) else (1.0 if c.detected[i] else 0.12)
@@ -1151,6 +1206,7 @@ class Converter:
                 s -= 2
             if p not in P.SUSTAINED and p != 'Sil' and d > 0.3:
                 s -= 1
+        score_cache[cache_key] = s
         return s
 
     def _typical_spectra(self, clips):
@@ -1184,6 +1240,12 @@ class Converter:
         """How unlike the bank's usual sound this unit's vowels are (1 = typical distance)."""
         if c.audio is not None:          # spliced: built from typical parts already
             return 0.0
+        cache = getattr(self, '_atypical_cache', None)
+        if cache is None:
+            cache = self._atypical_cache = {}
+        cache_key = (id(c), i)
+        if cache_key in cache:
+            return cache[cache_key]
         ft, worst = self.load(c.entry.wav)[1], 0.0
         for p, b, e in c.segments()[i:i + 2]:
             k = (c.entry.group, p)
@@ -1198,6 +1260,7 @@ class Converter:
                 f0, f1 = ft.t2f(b + 0.04), ft.t2f(e - 0.03)
                 d_m = np.linalg.norm(ft.mfcc[f0:f1 + 1, 1:].mean(axis=0) - ref_m)
                 worst = max(worst, 0.75 * d_m / md_m)
+        cache[cache_key] = worst
         return worst
 
     def _deep_reattack(self, c, i):

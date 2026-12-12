@@ -10,6 +10,10 @@ import sys
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJ)
 
+from u2v.performance import configure_native_threads  # noqa: E402
+
+configure_native_threads()  # Apply thread limits before NumPy loads its BLAS backend.
+
 import numpy as np  # noqa: E402
 
 from u2v import audio, phonemes as P  # noqa: E402

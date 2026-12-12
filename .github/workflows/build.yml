@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
@@ -19,10 +19,10 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: pip
@@ -143,7 +143,7 @@ jobs:
           Invoke-HenkanSmokeTest -FilePath "dist/worker/HenkanFEWorker/HenkanFEWorker.exe" `
             -Arguments @("--qa") -Name "Henkan FE worker Audio QA self-test"
 
-      - name: Assemble Windows application ZIP
+      - name: Assemble Windows application folder
         shell: pwsh
         run: |
           $release = "dist/Henkan-FE-Windows"
@@ -151,7 +151,7 @@ jobs:
           $workerBundle = "dist/worker/HenkanFEWorker"
           New-Item -ItemType Directory -Force -Path $release | Out-Null
 
-          # Both onedir executables live at the ZIP root so the GUI's existing
+          # Both onedir executables live at the package root so the GUI's existing
           # APP_DIR/HenkanFEWorker.exe lookup continues to work. Keep each build's
           # support files in a uniquely named runtime directory to avoid collisions.
           Copy-Item "$guiBundle/HenkanFE.exe" $release
@@ -183,12 +183,67 @@ jobs:
           if ($missingPackagePaths.Count -gt 0) {
             throw "The Windows package is incomplete: $($missingPackagePaths -join ', ')"
           }
-          Compress-Archive -Path "$release/*" -DestinationPath "dist/Henkan-FE-Windows.zip" -Force
+      - name: Create portable ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/Henkan-FE-Windows/*" `
+            -DestinationPath "dist/Henkan-FE-Windows.zip" -CompressionLevel Optimal -Force
 
-      - name: Upload Windows build
-        uses: actions/upload-artifact@v4
+      - name: Install Inno Setup 7
+        shell: pwsh
+        run: |
+          winget install --id JRSoftware.InnoSetup.7 --exact --source winget `
+            --silent --accept-source-agreements --accept-package-agreements
+
+      - name: Build Henkan FE installer
+        shell: pwsh
+        run: |
+          $version = (python -c "import u2v; print(u2v.__version__)").Trim()
+          if ($LASTEXITCODE -ne 0 -or !$version) {
+            throw "Could not read the Henkan FE version from u2v/__init__.py."
+          }
+          if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') {
+            $version = $Matches[1]
+          }
+          $compilerCandidates = @(
+            (Join-Path $env:ProgramFiles "Inno Setup 7\ISCC.exe"),
+            (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 7\ISCC.exe"),
+            (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
+            (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe")
+          )
+          $compiler = $compilerCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$compiler) {
+            throw "Inno Setup ISCC.exe was not found. Checked: $($compilerCandidates -join '; ')"
+          }
+          New-Item -ItemType Directory -Force -Path "dist/installers" | Out-Null
+          & $compiler "/DAppVersion=$version" "installer.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed ($LASTEXITCODE)."
+          }
+
+      - name: Upload portable Windows build
+        uses: actions/upload-artifact@v7
         with:
-          name: Henkan-FE-Windows
-          path: dist/Henkan-FE-Windows.zip
+          name: Henkan-FE-Windows-Portable
+          # Upload the actual folder. GitHub creates the artifact ZIP; its contents
+          # are the app files directly, not a second ZIP nested inside the artifact.
+          path: dist/Henkan-FE-Windows/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Henkan-FE-Installer
+          path: dist/installers/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: |
+            dist/Henkan-FE-Windows.zip
+            dist/installers/*.exe

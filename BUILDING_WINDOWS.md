@@ -7,7 +7,18 @@ The supported packaged release is Windows-only and targets 64-bit Windows 10/11 
 
 Both are PyInstaller **onedir** builds. The GUI build embeds the inherited Henkan icon and bundles `assets/brand/` for the in-app icon and Henkan FE wordmarks. The release ZIP places both executables at its top level and includes `_henkan_fe_gui_runtime/` and `_henkan_fe_worker_runtime/` beside them. Keep those runtime folders in place; they contain each executable's bundled libraries and data files. The two runtime folders are separate so the GUI and worker cannot overwrite each other's files.
 
-The workflow is `.github/workflows/build.yml`. Push a branch/commit, open a pull request, or run it manually from **Actions → Build Windows application**. A successful run uploads `Henkan-FE-Windows.zip` as a workflow artifact.
+The workflow is `.github/workflows/build.yml`. Push a branch/commit, open a pull request, or run it manually from **Actions → Build Windows application**. The workflow tests the project, builds the portable onedir package, creates a portable ZIP, and compiles a per-user Inno Setup installer. The portable folder and installer are uploaded as separate workflow artifacts.
+
+Pushing a version tag such as `v1.0.9` also creates a GitHub Release containing `Henkan-FE-Windows.zip` and `Henkan-FE-Setup-v1.0.9.exe`. The version tag supplies the installer version. The installer creates a Start Menu shortcut, offers an optional desktop shortcut, and includes an uninstaller. It installs per-user under `%LOCALAPPDATA%\Programs\Henkan FE`, so administrator privileges are not required. The portable ZIP remains available for users who prefer not to install.
+
+The installer is compiled by Inno Setup 7 in the Windows workflow. To compile locally, install Inno Setup 7, build the portable package as above, then run:
+
+```powershell
+New-Item -ItemType Directory -Force -Path "dist/installers" | Out-Null
+& "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe" "/DAppVersion=1.0.9" "installer.iss"
+```
+
+The `.hpf` project format is versioned JSON. Project resources are copied under `resources/`; generated outputs and V3→V2 backports are kept under `output/`; worker temporary files use `cache/`. The file can be inspected with a text editor, but use Henkan FE's project UI to create and open projects rather than editing resource paths by hand.
 
 ## Local build
 

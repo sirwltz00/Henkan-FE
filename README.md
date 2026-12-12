@@ -44,13 +44,13 @@ click "Add Articulations" 790 times with your own human finger.
 
 ## 🚀 Quick start (the "I just want it to sing" path)
 
-1. Download the **Henkan-FE-Windows** build from the repository's latest GitHub Releases page and unzip it.
-2. Keep **`HenkanFE.exe`** and **`HenkanFEWorker.exe`** together in the same folder, with the `_henkan_fe_gui_runtime` and `_henkan_fe_worker_runtime` folders beside them. Do not move or delete those runtime folders.
-3. Launch **`HenkanFE.exe`**. No Python installation is needed for the packaged Windows build.
-4. On the **Quick Start** page, choose your UTAU bank and check that the prerequisites are ready. Select the DBTool executable and its phonetic dictionary if Henkan FE does not detect them automatically, then press **▶ Make my voicebank**.
+1. Download **Henkan-FE-Setup-vX.Y.Z.exe** from the repository's latest GitHub Release and run it. The installer uses a per-user install folder; a desktop shortcut is optional. Alternatively, download the **portable ZIP** and extract it.
+2. Launch **Henkan FE**. No Python installation is needed for either packaged Windows version.
+3. The Welcome screen appears on every launch. Choose **New Project** or **Open Project (.hpf)**. For a new project, enter a name; Henkan FE creates it under `Documents\Henkan FE Projects`.
+4. On the project's **Quick Start** page, choose your UTAU bank and check that the prerequisites are ready. Select the DBTool executable and its phonetic dictionary if Henkan FE does not detect them automatically, then press **▶ Make my voicebank**.
 5. **Pack & Install** → install the resulting bank in your VOCALOID editor.
 
-The DBTool is a separate Windows prerequisite. It is not bundled in the Henkan FE build; use only a copy you are authorized to use. Do not delete `HenkanFEWorker.exe` or either runtime folder: Henkan FE launches the worker internally for conversion, validation, DB building, packaging and Audio QA, and each executable needs its runtime folder.
+The portable build must keep **`HenkanFE.exe`** and **`HenkanFEWorker.exe`** together, with `_henkan_fe_gui_runtime` and `_henkan_fe_worker_runtime` beside them. The installer preserves that layout automatically. The DBTool is a separate Windows prerequisite. It is not bundled in Henkan FE; use only a copy you are authorized to use.
 
 Something red in step 2? Its **Find it…** / **Install** button fixes it. Something failed? Henkan FE tells you
 what went wrong and what to do, in words.
@@ -59,7 +59,8 @@ That's it. That's the README. …okay fine, there's more below.
 
 ## 🖥️ The window
 
-It opens on **Quick Start**: pick the bank, see what's ready (✔) and what's missing (✘, with a button that
+It opens on a **Welcome** screen rather than restoring the last session. Create or open a project first;
+then the workspace starts on **Quick Start**: pick the bank, see what's ready (✔) and what's missing (✘, with a button that
 fixes it), name the singer, one button for convert → build → pack, then Install. Every option has its usual
 default there. For everything else, use the workflow sidebar:
 
@@ -74,8 +75,40 @@ default there. For everything else, use the workflow sidebar:
 The dark CustomTkinter interface uses a persistent workflow sidebar, rounded panels and the familiar Henkan pink accent. The collapsible activity console shows exactly what the command line prints, with warnings in yellow. The status
 footer shows progress and how long the current step has taken. The source-bank row includes an
 **OTO Inspector** for unmapped aliases and broken WAV references; the Convert and Build pages include an
-**Audio QA** report and a conversion **Preflight / Validate** action. Ctrl+L clears the log, F5 rescans the bank,
-and the window remembers its size, current workflow and settings.
+**Audio QA** report and a conversion **Preflight / Validate** action. Ctrl+L clears the log and F5 rescans the bank.
+Window size and DBTool preferences are application-wide; workflow and conversion settings are saved inside each project.
+
+## 🗂 Henkan FE projects (`.hpf`)
+
+Every launch starts at the Welcome screen. Henkan FE does **not** silently reopen the last project or reuse its
+last bank/settings. Choose **New Project** and enter a name, or choose **Open Project** to select an `.hpf` file.
+New projects are created under `Documents\Henkan FE Projects` by default. Use **Open Project (.hpf)** to select a project file from any location.
+
+A project is a folder containing a JSON-based, versioned `.hpf` file and the resources it needs:
+
+```text
+My Project/
+├── My Project.hpf
+├── resources/
+│   ├── voicebanks/
+│   ├── dictionaries/
+│   ├── vqm/
+│   ├── v3v2/
+│   └── built_db/
+├── output/
+│   ├── converted/
+│   ├── database/
+│   ├── packages/
+│   └── v3v2/
+└── cache/
+```
+
+When you choose a UTAU bank, dictionary, VQM source, V3/V2 source, or external built DB, Henkan FE copies it into the project's
+`resources/` folder and uses the project copy. V3→V2 backport results are saved to `output/v3v2/`. Project settings and resource references are stored in the `.hpf`
+file. Generated conversion/DB/package output is kept under `output/`; temporary files created by Henkan FE's
+worker and child tools use that project's `cache/` folder. This makes projects easier to move or back up without
+having them depend on the original source folders. External software such as VocaloidDBTool3 and installed
+VOCALOID editor locations remain machine-specific prerequisites and are not copied into the project.
 
 ## 🤔 What it actually does
 

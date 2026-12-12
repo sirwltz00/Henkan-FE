@@ -1080,10 +1080,35 @@ def high_shelf(x, sr, gain_db, fc=2000.0):
 
 def dip_at(x, sr, t, reach=0.08, ctx=0.07, hop=0.005, win=0.02):
     """Level envelope around t: how far (dB) it sinks below the line joining the levels just before
-    and after. Returns (depth_db, times, gain_db) where gain_db would lift the envelope onto that line."""
-    n, w = int(hop * sr), int(win * sr)
+    and after. Returns (depth_db, times, gain_db) where gain_db would lift the envelope onto that line.
+
+    The normal (interior-of-file) path measures all overlapping RMS windows with one NumPy
+    sliding-window operation. The old padded-window path is retained at file edges so its
+    deterministic dither behaviour is unchanged.
+    """
+    w = int(win * sr)
     ts = np.arange(t - reach - ctx, t + reach + ctx, hop)
-    env = np.array([rms_db(cut(x, int(u * sr) - w // 2, int(u * sr) + w // 2)) for u in ts])
+    starts = np.fromiter((int(u * sr) - w // 2 for u in ts), dtype=np.int64, count=len(ts))
+    width = 2 * (w // 2)
+
+    if width > 0 and len(x) >= width and starts.size and starts[0] >= 0 \
+            and starts[-1] + width <= len(x):
+        # Advanced indexing extracts only the requested windows from a zero-copy sliding view.
+        # This removes dozens of Python calls and temporary RNG allocations per transition.
+        # cut() has always normalized its input to float32; retain that behaviour
+        # for callers that provide float64 or integer arrays.
+        source = np.asarray(x, dtype=np.float32)
+        windows = np.lib.stride_tricks.sliding_window_view(source, width)[starts]
+        frames = np.asarray(windows, dtype=np.float64)
+        if not np.all(np.isfinite(frames)):
+            frames = np.nan_to_num(frames, copy=True, nan=0.0, posinf=0.0, neginf=0.0)
+        rms = np.sqrt(np.mean(frames * frames, axis=1))
+        env = 20.0 * np.log10(rms + 1e-9)
+    else:
+        # Preserve cut()'s seeded low-level dither when a window crosses a WAV edge.
+        env = np.array([rms_db(cut(x, int(u * sr) - w // 2, int(u * sr) + w // 2))
+                        for u in ts])
+
     pre, post = ts < t - reach, ts > t + reach
     if not pre.any() or not post.any():
         return 0.0, ts, np.zeros_like(ts)

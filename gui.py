@@ -14,12 +14,17 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog
 
 from system_requirements import collect_system_info, evaluate_system, overall_status
 from types import SimpleNamespace
 
 import customtkinter as ctk
+
+from hfe_project import (
+    HFEProject, ProjectError, create_project, default_projects_directory, load_project,
+)
 
 FROZEN = bool(getattr(sys, 'frozen', False))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else os.path.dirname(os.path.abspath(__file__))
@@ -44,7 +49,8 @@ CLI = os.path.join(ROOT, 'henkan.py')   # script identity; frozen builds dispatc
 _APPDATA = os.environ.get('APPDATA', os.path.expanduser('~'))
 # Keep the existing settings folder so upgrades retain preferences from earlier Henkan builds.
 SETTINGS = os.path.join(_APPDATA, 'Henkan', 'gui.json')
-OLD_SETTINGS = os.path.join(_APPDATA, 'utau2vocaloid', 'gui.json')     # read once if SETTINGS isn't there yet
+OLD_SETTINGS = os.path.join(_APPDATA, 'utau2vocaloid', 'gui.json')     # app preferences only; old project state is ignored
+DEFAULT_PROJECTS_DIR = default_projects_directory()
 sys.path.insert(0, ROOT)
 
 
@@ -54,6 +60,9 @@ SAVED = ('bank', 'out', 'dict', 'lang', 'colors', 'keep', 'splice', 'fill', 'nor
          'pkg_db', 'pkg_name', 'pkg_compid', 'pkg_out', 'pkg_editor', 'pkg_dest', 'pkg_devini', 'growl_wav',
          'pkg_breathiness', 'pkg_brightness', 'pkg_clearness', 'pkg_gender_factor',
           'v3v2_name', 'v3v2_lang', 'pitch_assignments', 'sections', 'geometry', 'tab')
+
+# Project state is isolated per .hpf; only these UI preferences remain app-wide.
+PROJECT_SAVED = tuple(k for k in SAVED if k not in ('geometry', 'dbtool', 'dbtool_hidden'))
 
 V3V2_BROWSE_FOLDER = 'Browse for a voicebank folder…'
 V3V2_BROWSE_TREE = 'Browse for a developer-kit .tree…'
@@ -763,7 +772,16 @@ class Runner:
         self.app.log('\n$ %s\n' % ' '.join('"%s"' % c if ' ' in c else c for c in cmd[1:]), 'cmd')
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         try:
-            self.proc = subprocess.Popen(cmd, cwd=APP_DIR if FROZEN else ROOT,
+            env = os.environ.copy()
+            if getattr(self.app, 'project', None) is not None:
+                cache_dir = str(self.app.project.cache_dir)
+                os.makedirs(cache_dir, exist_ok=True)
+                # Python tempfile and child tools now use this project's cache rather
+                # than a shared machine-wide temp location.
+                env['TEMP'] = cache_dir
+                env['TMP'] = cache_dir
+                self.app._save_project()
+            self.proc = subprocess.Popen(cmd, cwd=APP_DIR if FROZEN else ROOT, env=env,
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          stdin=subprocess.DEVNULL, text=True, encoding='utf-8',
                                          errors='replace', bufsize=1, creationflags=flags)
@@ -826,25 +844,37 @@ class App(ctk.CTk):
         self.v = {}
         self.groups = []          # [(group, entries)]
         self.detected_lang = None
+        self.project = None
+        self._project_save_job = None
+        self._project_var_traces = []
+        self._loading_project = False
         self._vars()
+        self._default_project_values = {k: self.v[k].get() for k in SAVED}
         self._load()
         self._ui()
         if re.fullmatch(r'\d+x\d+([+-]-?\d+){2}', self.v['geometry'].get()):
             self.geometry(self.v['geometry'].get())
         self.protocol('WM_DELETE_WINDOW', self._close)
-        if self.v['bank'].get() and os.path.isdir(self.v['bank'].get()):
-            self.after(200, lambda: (self.scan(), self._easy_check()))
 
     def _set_window_icon(self):
-        """Apply the bundled Henkan FE icon to the native window and taskbar."""
-        png_path = os.path.join(BRAND_ASSET_DIR, 'henkan-icon-128.png')
+        """Apply size-appropriate bundled icons for crisp title-bar and taskbar rendering."""
         ico_path = os.path.join(BRAND_ASSET_DIR, 'henkan-icon.ico')
-        if os.path.isfile(png_path):
+        # Tk accepts several PhotoImages and lets Windows choose the closest native size.
+        # A single 128px image was previously being resampled for every taskbar scale.
+        self._window_icons = []
+        for size in (16, 32, 48, 64, 128, 256):
+            png_path = os.path.join(BRAND_ASSET_DIR, 'henkan-icon-%d.png' % size)
+            if not os.path.isfile(png_path):
+                continue
             try:
-                self._window_icon = tk.PhotoImage(file=png_path)
-                self.iconphoto(True, self._window_icon)
+                self._window_icons.append(tk.PhotoImage(file=png_path))
             except tk.TclError:
-                self._window_icon = None
+                continue
+        if self._window_icons:
+            try:
+                self.iconphoto(True, *self._window_icons)
+            except tk.TclError:
+                pass
         if sys.platform == 'win32' and os.path.isfile(ico_path):
             try:
                 self.iconbitmap(ico_path)
@@ -874,16 +904,17 @@ class App(ctk.CTk):
         self.evec_pick, self.evec_pick_order, self.color_rows = {}, [], []
 
     def _load(self):
+        """Load only application preferences; project-specific state is never auto-restored."""
         for path in (SETTINGS, OLD_SETTINGS):
             try:
                 with open(path, encoding='utf-8') as f:
                     data = json.load(f)
             except (OSError, ValueError):
                 continue
-            for k in SAVED:
-                if k in data:
+            for key in ('geometry', 'dbtool', 'dbtool_hidden'):
+                if key in data:
                     try:
-                        self.v[k].set(data[k])
+                        self.v[key].set(data[key])
                     except tk.TclError:
                         pass
             break
@@ -891,15 +922,65 @@ class App(ctk.CTk):
             self.v['v_mode'].set(V_MODE_LABELS[0])
 
     def _save(self):
+        """Save app-wide preferences separately from the active .hpf project."""
         try:
             os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
             self.v['geometry'].set(self.geometry())
-            if hasattr(self, 'nb'):
-                self.v['tab'].set(str(self.nb.index('current')))
             with open(SETTINGS, 'w', encoding='utf-8') as f:
-                json.dump({k: self.v[k].get() for k in SAVED}, f, indent=1)
+                json.dump({k: self.v[k].get() for k in ('geometry', 'dbtool', 'dbtool_hidden')},
+                          f, indent=2)
         except OSError:
             pass
+        self._save_project()
+
+    def _schedule_project_save(self, *_args):
+        if self._loading_project or self.project is None:
+            return
+        if self._project_save_job is not None:
+            try:
+                self.after_cancel(self._project_save_job)
+            except tk.TclError:
+                pass
+        self._project_save_job = self.after(650, self._save_project)
+
+    def _attach_project_traces(self):
+        if self._project_var_traces:
+            return
+        for key in PROJECT_SAVED:
+            variable = self.v.get(key)
+            if variable is not None and hasattr(variable, 'trace_add'):
+                try:
+                    trace_id = variable.trace_add('write', self._schedule_project_save)
+                    self._project_var_traces.append((variable, trace_id))
+                except tk.TclError:
+                    pass
+
+    def _save_project(self):
+        if self._project_save_job is not None:
+            self._project_save_job = None
+        if self.project is None or self._loading_project:
+            return
+        try:
+            for key, category in (('bank', 'voicebanks'), ('dict', 'dictionaries'), ('growl_wav', 'vqm')):
+                raw_path = self.v[key].get().strip()
+                if not raw_path or not os.path.exists(raw_path):
+                    continue
+                try:
+                    Path(raw_path).resolve().relative_to(self.project.root)
+                    already_local = True
+                except ValueError:
+                    already_local = False
+                if not already_local:
+                    copied = self.project.import_resource(key, raw_path, category)
+                    self._loading_project = True
+                    try:
+                        self.v[key].set(copied)
+                    finally:
+                        self._loading_project = False
+            settings = {key: self.v[key].get() for key in PROJECT_SAVED}
+            self.project.save(settings)
+        except (OSError, ProjectError) as exc:
+            self.log('Could not save project: %s\n' % exc, 'err')
 
     def _close(self):
         if (self.runner.busy or getattr(self, '_v3v2_busy', False)) \
@@ -916,10 +997,11 @@ class App(ctk.CTk):
         ctk.set_default_color_theme('dark-blue')
         self.configure(fg_color=APP_BG)
 
-        self._header()
+        self.main_shell = ctk.CTkFrame(self, fg_color=APP_BG, corner_radius=0)
+        self._header(self.main_shell)
 
         # Source context strip. It is hidden on Quick Start and shown on the advanced pages.
-        self.src = src = ttk.Frame(self, padding=(16, 10, 16, 8), fg_color=PANEL_BG,
+        self.src = src = ttk.Frame(self.main_shell, padding=(16, 10, 16, 8), fg_color=PANEL_BG,
                                    corner_radius=12, border_width=1, border_color=BORDER)
         src.pack(fill='x', padx=16, pady=(10, 4))
         src.columnconfigure(1, weight=1)
@@ -938,7 +1020,7 @@ class App(ctk.CTk):
                   style='Hint.TLabel').grid(row=3, column=1, columnspan=4, sticky='w', padx=8, pady=(2, 0))
 
         # Main workspace: a persistent workflow sidebar instead of crowded tabs.
-        self.pw = work = ttk.Frame(self, fg_color='transparent')
+        self.pw = work = ttk.Frame(self.main_shell, fg_color='transparent')
         work.pack(fill='both', expand=True, padx=16, pady=(8, 4))
         work.grid_columnconfigure(0, weight=1)
         work.grid_rowconfigure(0, weight=1)
@@ -981,7 +1063,7 @@ class App(ctk.CTk):
         self.text.tag_configure('err', foreground='#ff8b8b')
 
         # Sticky status / progress footer.
-        bar = ttk.Frame(self, padding=(16, 6, 16, 10), fg_color='transparent')
+        bar = ttk.Frame(self.main_shell, padding=(16, 6, 16, 10), fg_color='transparent')
         bar.pack(side='bottom', fill='x')
         self.prog = ttk.Progressbar(bar, mode='determinate', length=160)
         self.prog.pack(side='left')
@@ -994,6 +1076,206 @@ class App(ctk.CTk):
         self.bind_all('<Control-l>', lambda _e: self.clear_log())
         self.bind_all('<F5>', lambda _e: self.scan())
         self._tab_changed()
+        self._build_welcome_screen()
+        self._show_welcome_screen()
+
+    def _build_welcome_screen(self):
+        """Build the fresh-start screen shown every time Henkan FE launches."""
+        self.welcome_screen = ctk.CTkFrame(self, fg_color=APP_BG, corner_radius=0)
+        center = ctk.CTkFrame(self.welcome_screen, fg_color='transparent', width=620)
+        center.place(relx=0.5, rely=0.48, anchor='center')
+        ctk.CTkLabel(center, text='Henkan FE', text_color='#ffffff',
+                     font=(UI_FONT_BOLD, 30)).pack(pady=(0, 5))
+        ctk.CTkLabel(center, text='Start with a project', text_color=TEXT_MUTED,
+                     font=(UI_FONT, 14)).pack(pady=(0, 28))
+        ctk.CTkButton(center, text='＋   New Project', height=48, width=280,
+                      font=(UI_FONT_BOLD, 14), fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      command=self._new_project_dialog).pack(pady=7)
+        ctk.CTkButton(center, text='Open Project (.hpf)', height=44, width=280,
+                      font=(UI_FONT, 13), fg_color=CARD_BG, hover_color='#34445b',
+                      command=self._open_project_dialog).pack(pady=7)
+        self.welcome_continue_button = ctk.CTkButton(
+            center, text='Continue Current Project', height=40, width=280,
+            font=(UI_FONT, 12), fg_color='#273344', hover_color='#34445b',
+            command=self._continue_current_project)
+        self.welcome_note = ctk.CTkLabel(
+            center, text='Each project has its own settings, resources, output and cache.\n'
+            'Henkan FE will not reopen the previous project automatically.',
+            text_color=TEXT_MUTED, justify='center', font=(UI_FONT, 10))
+        self.welcome_note.pack(pady=(24, 0))
+
+    def _show_welcome_screen(self):
+        if getattr(self, 'runner', None) and self.runner.busy:
+            messagebox.showinfo('Project', 'Wait for the current process to finish before leaving this project.')
+            return
+        if getattr(self, '_v3v2_busy', False):
+            messagebox.showinfo('Project', 'Wait for the V3 → V2 process to finish before leaving this project.')
+            return
+        self._save_project()
+        if self.project is not None:
+            self.welcome_continue_button.configure(text='Continue: ' + self.project.name)
+            if not self.welcome_continue_button.winfo_manager():
+                self.welcome_continue_button.pack(pady=(16, 0), before=self.welcome_note)
+        else:
+            self.welcome_continue_button.pack_forget()
+        self.main_shell.pack_forget()
+        self.welcome_screen.pack(fill='both', expand=True)
+
+    def _continue_current_project(self):
+        if self.project is None:
+            return
+        self.title('Henkan FE — ' + self.project.name)
+        self.header_project_label.configure(text=self.project.name)
+        self._show_workspace()
+
+    def _show_workspace(self):
+        self.welcome_screen.pack_forget()
+        self.main_shell.pack(fill='both', expand=True)
+        self._tab_changed()
+
+    def _new_project_dialog(self):
+        name = simpledialog.askstring('New Henkan FE Project', 'Project name:', parent=self)
+        if name is None:
+            return
+        try:
+            project = create_project(DEFAULT_PROJECTS_DIR, name)
+        except ProjectError as exc:
+            messagebox.showwarning('New Project', str(exc), parent=self)
+            return
+        except OSError as exc:
+            messagebox.showerror('New Project', 'Could not create the project folder:\n%s' % exc, parent=self)
+            return
+        self._activate_project(project)
+
+    def _open_project_dialog(self):
+        if (getattr(self, 'runner', None) and self.runner.busy) or getattr(self, '_v3v2_busy', False):
+            messagebox.showinfo('Project', 'Wait for the current process to finish before opening another project.')
+            return
+        path = filedialog.askopenfilename(
+            parent=self, title='Open Henkan FE Project',
+            initialdir=str(DEFAULT_PROJECTS_DIR if DEFAULT_PROJECTS_DIR.exists() else Path.home()),
+            filetypes=[('Henkan FE Project', '*.hpf'), ('All files', '*.*')])
+        if path:
+            self._open_project_path(path)
+
+    def _open_project_path(self, path):
+        try:
+            project = load_project(path)
+        except ProjectError as exc:
+            messagebox.showerror('Open Project', str(exc), parent=self)
+            return
+        self._activate_project(project)
+
+    def _activate_project(self, project: HFEProject):
+        """Reset workspace state, then load only the selected project's values."""
+        if self._project_save_job is not None:
+            try:
+                self.after_cancel(self._project_save_job)
+            except tk.TclError:
+                pass
+            self._project_save_job = None
+        if self.project is not None and self.project.project_file != project.project_file:
+            self._save_project()
+        self._loading_project = True
+        try:
+            self.detected_lang = None
+            self.groups = []
+            self.color_rows = []
+            self.evec_pick, self.evec_pick_order = {}, []
+            self._last_oto_diagnostics = []
+            self._v3v2_picked = None
+            self.info.set('Choose an UTAU voicebank folder.')
+            self.evec_info.set('')
+            self.status.set('Ready')
+            self.glist.delete(0, 'end')
+            for widget in self.evec_box.winfo_children():
+                widget.destroy()
+            for key in PROJECT_SAVED:
+                try:
+                    self.v[key].set(self._default_project_values[key])
+                except (KeyError, tk.TclError):
+                    pass
+            settings = project.resolve_settings()
+            for key, value in settings.items():
+                if key in PROJECT_SAVED:
+                    try:
+                        self.v[key].set(value)
+                    except (tk.TclError, TypeError):
+                        pass
+            self.project = project
+            resource_rel = project.data.get('resources', {}).get('v3v2_source')
+            source_info = project.data.get('v3v2_source_info', {})
+            if not isinstance(source_info, dict):
+                source_info = {}
+            if isinstance(resource_rel, str) and source_info.get('name'):
+                resource_path = project.root / resource_rel
+                if resource_path.exists() and source_info.get('name'):
+                    try:
+                        from v3v2.sources import Source
+                        self._v3v2_picked = Source(source_info['name'], str(resource_path),
+                                                   source_info.get('id'), source_info.get('kind', 'folder'))
+                        self.v['v3v2_src'].set('%s  (%s)' % (source_info['name'], resource_path))
+                    except Exception:
+                        self._v3v2_picked = None
+            if not self.v['out'].get():
+                self.v['out'].set(str(project.output_dir / 'converted'))
+            if not self.v['db_name'].get():
+                self.v['db_name'].set('Singer')
+            if not self.v['db_path'].get():
+                self.v['db_path'].set(str(project.output_dir / 'database' / 'Singer' / 'Singer'))
+            if not self.v['pkg_out'].get():
+                self.v['pkg_out'].set(str(project.output_dir / 'packages'))
+            # Do not revive a bank path from the last application session. Only the
+            # explicitly opened project can provide a bank path.
+            self.title('Henkan FE — ' + project.name)
+            self.header_project_label.configure(text=project.name)
+            self.clear_log()
+        finally:
+            self._loading_project = False
+        self._attach_project_traces()
+        self._apply_project_view_state()
+        try:
+            requested_tab = int(self.v['tab'].get())
+            if not 0 <= requested_tab < 6:
+                requested_tab = 0
+            self.nb.select(requested_tab)
+        except (TypeError, ValueError, tk.TclError):
+            self.v['tab'].set(0)
+            self.nb.select(0)
+        self._save_project()
+        self._show_workspace()
+        missing = [self.v[key].get() for key in ('bank', 'dict', 'growl_wav')
+                   if self.v[key].get() and not os.path.exists(self.v[key].get())]
+        if missing:
+            messagebox.showwarning('Missing project resources',
+                                   'Some resources referenced by this project could not be found:\n\n' +
+                                   '\n'.join(missing) + '\n\nUse Browse to select them again.')
+        self.after(100, self._v3v2_refresh_singers)
+        bank = self.v['bank'].get()
+        if bank and os.path.isdir(bank):
+            self.after(200, lambda: (self.scan(), self._easy_check()))
+
+    def _apply_project_view_state(self):
+        """Apply project-specific folded Convert sections after loading its settings."""
+        if not getattr(self, 'sections', None):
+            return
+        opened = {item for item in self.v['sections'].get().split(',') if item}
+        for key, section in self.sections.items():
+            desired = key in opened
+            if section.opened != desired:
+                section.opened = desired
+                section._show()
+        self._summaries()
+
+    def _import_project_resource(self, key, source, category):
+        if self.project is None:
+            messagebox.showinfo('Project required', 'Create or open a Henkan FE project first.')
+            return None
+        try:
+            return self.project.import_resource(key, source, category)
+        except (OSError, ProjectError) as exc:
+            messagebox.showerror('Copy resource', 'Could not copy this resource into the project:\n%s' % exc)
+            return None
 
     def _toggle_log(self):
         if self.log_body.winfo_manager():
@@ -1006,6 +1288,11 @@ class App(ctk.CTk):
 
     def _tab_changed(self):
         """Quick Start asks for the bank itself: the bank/dictionary rows on top are for the other tabs."""
+        if self.project is not None:
+            try:
+                self.v['tab'].set(str(self.nb.index('current')))
+            except (tk.TclError, ValueError):
+                pass
         easy = self.nb.index('current') == 0
         if easy and getattr(self, '_src_shown', True):
             self.src.pack_forget()
@@ -1417,9 +1704,9 @@ class App(ctk.CTk):
         self.easy_done.set('After the Windows prompt and its window finish, open your VOCALOID editor: '
                            'the singer is called "%s".' % self.v['pkg_name'].get())
 
-    def _header(self):
+    def _header(self, parent):
         from u2v import __version__
-        h = ctk.CTkFrame(self, height=76, fg_color='#0d1118', corner_radius=0)
+        h = ctk.CTkFrame(parent, height=76, fg_color='#0d1118', corner_radius=0)
         h.pack(fill='x')
         h.pack_propagate(False)
         brand_icon_path = os.path.join(BRAND_ASSET_DIR, 'henkan-icon-128.png')
@@ -1447,8 +1734,17 @@ class App(ctk.CTk):
                      font=(UI_FONT_BOLD, 17)).pack(anchor='w')
         ctk.CTkLabel(title_box, text='FAN EDITION  ·  UTAU → VOCALOID',
                      text_color=TEXT_MUTED, font=(UI_FONT, 9)).pack(anchor='w', pady=(1, 0))
+        self.header_project_label = ctk.CTkLabel(h, text='No project open', text_color=TEXT_MUTED,
+                                                 font=(UI_FONT, 9))
+        self.header_project_label.pack(side='left', padx=24)
+        ctk.CTkButton(h, text='Open', width=68, height=30, fg_color='#273344',
+                      hover_color='#34445b', command=self._open_project_dialog).pack(side='right', padx=(4, 12))
+        ctk.CTkButton(h, text='Save', width=68, height=30, fg_color=ACCENT,
+                      hover_color=ACCENT_HOVER, command=self._save_project).pack(side='right', padx=4)
+        ctk.CTkButton(h, text='Projects', width=76, height=30, fg_color='#273344',
+                      hover_color='#34445b', command=self._show_welcome_screen).pack(side='right', padx=4)
         ctk.CTkLabel(h, text='v' + __version__, text_color=TEXT_MUTED,
-                     font=(UI_FONT, 9)).pack(side='right', padx=20)
+                     font=(UI_FONT, 9)).pack(side='right', padx=10)
 
     def _row(self, parent, r, label, var, browse=None, width=None, browse_text='Browse…'):
         ttk.Label(parent, text=label).grid(row=r, column=0, sticky='w', pady=3)
@@ -1647,7 +1943,10 @@ class App(ctk.CTk):
         return g
 
     def _tab_build(self, nb):
-        f = ttk.Frame(nb, padding=12)
+        # Wrap the complete page so all controls remain reachable at small window sizes.
+        sf = ScrollFrame(nb)
+        f = ttk.Frame(sf.body, padding=12)
+        f.pack(fill='both', expand=True)
         f.columnconfigure(0, weight=1)
         self._intro(f, 'Builds the singer DB from the converted folder with VocaloidDBTool3. It takes a few '
                        'minutes. The DBTool is driven automatically, out of sight on a hidden desktop, so you can '
@@ -1669,7 +1968,7 @@ class App(ctk.CTk):
         ttk.Button(b, text='Convert + Build', command=lambda: self.convert(then=self.build)).pack(side='left', padx=6)
         ttk.Button(b, text='Preflight / Validate', command=self.validate).pack(side='left', padx=6)
         ttk.Button(b, text='Audio QA', command=self.audio_qa).pack(side='left')
-        return f
+        return sf
 
     def _tab_pack(self, nb):
         # Pack & Install can be taller than the page area when the activity console is open
@@ -1726,11 +2025,14 @@ class App(ctk.CTk):
 
     def _tab_v3v2(self, nb):
         """V3→V2 backport: convert VOCALOID3/4 banks (or a Pack & Install .tree) for VOCALOID2."""
-        f = ttk.Frame(nb, padding=12)
+        # The source picker, converted-singer library and actions all live inside this scroll area.
+        sf = ScrollFrame(nb)
+        f = ttk.Frame(sf.body, padding=12)
+        f.pack(fill='both', expand=True)
         f.columnconfigure(0, weight=1)
         f.rowconfigure(2, weight=1)
         self._intro(f, 'VOCALOID2 cannot read V3/V4 banks: the index (.ddi) is rewritten the way its engine '
-                       'reads it. Converted singers live in Documents\\VOCALOID2 Singers.')
+                       'reads it. Converted singers are saved inside this project under output/v3v2.')
         g = self._group(f, 1, 'Convert')
         ttk.Label(g, text='Voicebank').grid(row=0, column=0, sticky='w', pady=3)
         self.v3v2_box = ttk.Combobox(g, textvariable=self.v['v3v2_src'], width=57, state='readonly')
@@ -1763,7 +2065,7 @@ class App(ctk.CTk):
         self._v3v2_busy = False
         self._v3v2_refresh_sources()
         self._v3v2_refresh_singers()
-        return f
+        return sf
 
     @staticmethod
     def _v3v2_api():
@@ -1792,7 +2094,9 @@ class App(ctk.CTk):
         if api is None:
             return
         _convert, install, sources, _tree = api
-        self._v3v2_library = sources.library()
+        library_root = (str(self.project.output_dir / 'v3v2')
+                        if self.project is not None else sources.LIBRARY)
+        self._v3v2_library = sources.library(library_root)
         try:
             done = install.installed()
         except OSError:
@@ -1819,7 +2123,7 @@ class App(ctk.CTk):
         if i < 0:
             return
         if i < len(self._v3v2_sources):
-            self._v3v2_take_source(self._v3v2_sources[i])
+            self._v3v2_classify(self._v3v2_sources[i].folder)
         elif self.v['v3v2_src'].get() == V3V2_BROWSE_TREE:
             path = filedialog.askopenfilename(title='Developer-kit singer', filetypes=[('Singer tree', '*.tree')])
             if path:
@@ -1843,6 +2147,13 @@ class App(ctk.CTk):
         except ValueError as ex:
             messagebox.showwarning('Cannot use this', str(ex))
             return
+        if self.project is not None:
+            copied = self._import_project_resource('v3v2_source', src.folder, 'v3v2')
+            if copied is None:
+                return
+            src = sources.Source(src.name, copied, src.id, src.kind)
+            self.project.data['v3v2_source_info'] = {'name': src.name, 'kind': src.kind, 'id': src.id}
+            self.project.save()
         self.v['v3v2_src'].set('%s  (%s)' % (src.name, src.folder))
         self._v3v2_take_source(src)
 
@@ -1864,7 +2175,9 @@ class App(ctk.CTk):
             messagebox.showinfo('V3→V2', 'Pick a voicebank first.')
             return
         name = sources.safe_name(self.v['v3v2_name'].get() or src.name)
-        out = os.path.join(sources.LIBRARY, name)
+        library_root = (str(self.project.output_dir / 'v3v2')
+                        if self.project is not None else sources.LIBRARY)
+        out = os.path.join(library_root, name)
         if os.path.exists(out):
             if os.path.abspath(out) in getattr(self, '_v3v2_installed', {}):
                 messagebox.showwarning('V3→V2', '%s is installed in VOCALOID2. Uninstall it first, '
@@ -2056,13 +2369,16 @@ class App(ctk.CTk):
     def pick_bank(self):
         d = filedialog.askdirectory(title='UTAU voicebank folder', initialdir=self.v['bank'].get() or None)
         if d:
-            self.v['bank'].set(os.path.normpath(d))
-            name = os.path.basename(os.path.normpath(d))
+            copied = self._import_project_resource('voicebank', d, 'voicebanks')
+            if copied is None:
+                return
+            self.v['bank'].set(os.path.normpath(copied))
+            name = os.path.basename(os.path.normpath(copied))
             safe = re.sub(r'[^\w\- ]+', '_', name).strip() or 'bank'
-            self.v['out'].set(os.path.join(DEVKIT, safe + '_seg'))
+            self.v['out'].set(os.path.join(str(self.project.output_dir), 'converted', safe + '_seg'))
             ascii_name = re.sub(r'[^A-Za-z0-9]+', '', name)[:20] or 'Singer'
             self.v['db_name'].set(ascii_name)
-            self.v['db_path'].set(os.path.join(DEVKIT, ascii_name, ascii_name))
+            self.v['db_path'].set(os.path.join(str(self.project.output_dir), 'database', ascii_name, ascii_name))
             self.scan()
             self._easy_check()
 
@@ -2081,7 +2397,9 @@ class App(ctk.CTk):
         p = filedialog.askopenfilename(title='VOCALOID phonetic dictionary (.txt from the devkit)',
                                        filetypes=[('Phonetic dictionary', '*.txt'), ('All files', '*.*')])
         if p:
-            self.v['dict'].set(os.path.normpath(p))
+            copied = self._import_project_resource('dictionary', p, 'dictionaries')
+            if copied:
+                self.v['dict'].set(os.path.normpath(copied))
 
     def _find_dict(self, lang):
         """Fill in the devkit dictionary for lang unless the user chose one for that language."""
@@ -2091,7 +2409,11 @@ class App(ctk.CTk):
             return
         roots = [DEVKIT, os.path.dirname(self.v['dbtool'].get()), os.path.dirname(DEVKIT)]
         found = dbtool_io.find_dictionary(lang, roots)
-        self.v['dict'].set(found or '')
+        if found and self.project is not None:
+            copied = self._import_project_resource('dictionary', found, 'dictionaries')
+            self.v['dict'].set(copied or found)
+        else:
+            self.v['dict'].set(found or '')
 
     def pick_dbtool(self):
         p = filedialog.askopenfilename(title='VocaloidDBTool3.exe', filetypes=[('DBTool', '*.exe')])
@@ -2863,6 +3185,18 @@ class App(ctk.CTk):
         else:
             self.v['pkg_db'].set(os.path.join(d, trees[0][:-5]))
         db = self.v['pkg_db'].get()
+        if self.project is not None and db and os.path.isdir(db) and os.path.isfile(db + '.tree'):
+            try:
+                Path(db).resolve().relative_to(self.project.root)
+                db_is_local = True
+            except ValueError:
+                db_is_local = False
+            if not db_is_local:
+                copied_folder = self._import_project_resource('built_db_folder', db, 'built_db')
+                copied_tree = self._import_project_resource('built_db_tree', db + '.tree', 'built_db')
+                if copied_folder and copied_tree:
+                    self.v['pkg_db'].set(copied_folder)
+                    db = copied_folder
         if not self.v['pkg_name'].get():
             self.v['pkg_name'].set(os.path.basename(db.rstrip('\\/')) or 'Singer')
         if not self.v['pkg_out'].get():
@@ -2993,14 +3327,18 @@ class App(ctk.CTk):
     def pick_vqm_folder(self):
         path = filedialog.askdirectory(title='Choose the VOCALOID bank root or its vqm folder')
         if path:
-            self.v['growl_wav'].set(os.path.normpath(path))
+            copied = self._import_project_resource('vqm_folder', path, 'vqm')
+            if copied:
+                self.v['growl_wav'].set(os.path.normpath(copied))
 
     def pick_growl_wav(self):
         path = filedialog.askopenfilename(
             title='Choose one numbered VQM WAV (for example vqm_0.wav)',
             filetypes=[('WAV audio', '*.wav'), ('All files', '*.*')])
         if path:
-            self.v['growl_wav'].set(os.path.normpath(path))
+            copied = self._import_project_resource('vqm_wav', path, 'vqm')
+            if copied:
+                self.v['growl_wav'].set(os.path.normpath(copied))
 
     def package_dir(self):
         out, cid = self.v['pkg_out'].get(), self.v['pkg_compid'].get().strip().upper()
@@ -3170,7 +3508,7 @@ class App(ctk.CTk):
         self.log('launched %s: press Yes on the Windows prompt.\n' % bat)
 
 
-def main():
+def main(startup_project=None):
     ctk.set_appearance_mode('dark')
     ctk.set_default_color_theme('dark-blue')
     if sys.platform == 'win32':
@@ -3179,7 +3517,10 @@ def main():
             ctypes.windll.shcore.SetProcessDpiAwareness(1)         # sharp text on scaled displays
         except Exception:                                          # noqa: BLE001
             pass
-    App().mainloop()
+    app = App()
+    if startup_project:
+        app.after(100, lambda: app._open_project_path(startup_project))
+    app.mainloop()
 
 
 if __name__ == '__main__':

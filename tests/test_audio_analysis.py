@@ -124,5 +124,39 @@ class VoicedFricativeAnalysis(unittest.TestCase):
         self.assertNotIn(('a', 'z'), expected)
 
 
+class DipAnalysisPerformance(unittest.TestCase):
+    @staticmethod
+    def _legacy_dip_at(x, sr, t, reach=0.08, ctx=0.07, hop=0.005, win=0.02):
+        w = int(win * sr)
+        ts = np.arange(t - reach - ctx, t + reach + ctx, hop)
+        env = np.array([audio.rms_db(audio.cut(x, int(u * sr) - w // 2,
+                                               int(u * sr) + w // 2)) for u in ts])
+        pre, post = ts < t - reach, ts > t + reach
+        if not pre.any() or not post.any():
+            return 0.0, ts, np.zeros_like(ts)
+        a, b = np.median(env[pre]), np.median(env[post])
+        line = np.interp(ts, [t - reach, t + reach], [a, b])
+        gain = np.where(pre | post, 0.0, np.clip(line - env, 0, None))
+        return float(gain.max()), ts, np.convolve(gain, np.ones(5) / 5, 'same')
+
+    def test_vectorized_interior_windows_match_previous_rms_path(self):
+        rng = np.random.default_rng(901)
+        x = (0.14 * rng.standard_normal(int(1.2 * SR))).astype(np.float32)
+        x[int(0.48 * SR):int(0.53 * SR)] *= 0.03
+        expected = self._legacy_dip_at(x, SR, 0.62)
+        actual = audio.dip_at(x, SR, 0.62)
+        self.assertAlmostEqual(actual[0], expected[0], places=10)
+        np.testing.assert_array_equal(actual[1], expected[1])
+        np.testing.assert_allclose(actual[2], expected[2], rtol=1e-10, atol=1e-10)
+
+    def test_file_edge_windows_keep_original_padding_behaviour(self):
+        x = tone(0.25)
+        expected = self._legacy_dip_at(x, SR, 0.03)
+        actual = audio.dip_at(x, SR, 0.03)
+        self.assertAlmostEqual(actual[0], expected[0], places=10)
+        np.testing.assert_array_equal(actual[1], expected[1])
+        np.testing.assert_allclose(actual[2], expected[2], rtol=1e-10, atol=1e-10)
+
+
 if __name__ == '__main__':
     unittest.main()
