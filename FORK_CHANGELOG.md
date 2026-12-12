@@ -1,5 +1,29 @@
 # Henkan Fan Edition (Henkan FE) — engineering changes
 
+## v1.1.0 — Appearance and conversion workflow improvements
+
+- Refreshed the workspace with a lighter, more balanced surface palette, clearer hierarchy,
+  rounded project-entry controls and theme-aware activity/status areas.
+- Added Light, Dark and System appearance modes. System delegates appearance selection to
+  CustomTkinter's built-in OS-aware mode; classic Tk log/list/canvas widgets are refreshed
+  when the detected system appearance changes.
+- Added project-level appearance selection in the New Project dialog and persisted it in
+  `.hpf` settings. Existing projects without this setting inherit the application preference.
+- Kept the GUI dependency on CustomTkinter 5.2.x (`<6.0`) to avoid requiring the newer 6.x
+  release line for this update.
+- Improved conversion candidate selection by scoring audio quality on the actual diphone
+  span being ranked instead of the entire source recording. This prevents unrelated noise or
+  clipping elsewhere in a long recording from affecting the selected unit; the quality factor
+  remains a gentle tie-breaker to preserve natural voicebank character.
+- Made EVEC phoneme-name patching stage both `.dat` and `.tree` changes before replacement;
+  if the second replacement fails, the first original file is restored.
+- Added tests for theme normalization, project-theme persistence/validation, local diphone
+  quality scoring, and EVEC patch rollback behavior.
+- This update does not claim to synthesize or guarantee commercial-grade recordings.
+  Commercial-sounding results still depend on the source recordings, OTO timing, coverage,
+  recording consistency and validation in the target VOCALOID engine.
+
+
 Henkan FE preserves the deterministic, recording-based UTAU-to-VOCALOID
 conversion architecture. It does not add neural synthesis or replace source
 voicebank recordings with generated speech.
@@ -134,3 +158,12 @@ voicebank recordings with generated speech.
 - Loaded multiple window/taskbar icon sizes and regenerated the ICO from the 1024px source artwork for clearer Windows scaling.
 - Changed the GitHub Actions artifact upload to pass the assembled application directory directly. `upload-artifact` creates the downloadable ZIP, so the artifact no longer contains a second ZIP.
 - Added regression tests for the worker heartbeat, RMS-window numerical equivalence (including file edges), cache overrides and native-thread configuration.
+
+## EVEC database artifact readiness
+
+- Fixed an EVEC database-build race where the DBTool workflow waited for `.tree` but the next step also immediately opened `.dat`.
+- The DBTool now waits until both `.dat` and `.tree` exist, are readable, are at least the minimum expected size, and report unchanged size/mtime over three consecutive checks before continuing.
+- Timeout and early-exit errors now identify each expected artifact and report whether it is missing, inaccessible or still being written.
+- EVEC patching preflights both files before modifying either, preventing a missing second file from leaving the first file partially patched.
+- Added regression tests for `.tree`-before-`.dat`, changing file sizes, and missing-artifact safety.
+

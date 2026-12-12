@@ -318,6 +318,64 @@ class DBTool:
         self._ok(dlg, 'dialog "%s"' % title)
 
     # ------------------------------------------------------------ steps
+    def _wait_for_db_artifacts(self, db_path, timeout=120):
+        """Wait until both DBTool output files exist, are readable, and stop changing.
+
+        DBTool can create the .tree file before the .dat file. Merely waiting for .tree
+        allowed the EVEC patcher to race the .dat creation and fail with FileNotFoundError.
+        Three identical observations (at 500 ms intervals) avoid treating a just-created,
+        still-growing file as complete. The caller then closes DBTool before patching.
+        """
+        base = os.path.abspath(db_path)
+        paths = (base + '.dat', base + '.tree')
+        previous = None
+        stable_observations = 0
+
+        def ready():
+            nonlocal previous, stable_observations
+            snapshot = []
+            for path in paths:
+                try:
+                    stat = os.stat(path)
+                    if not os.path.isfile(path) or stat.st_size < 64:
+                        previous = None
+                        stable_observations = 0
+                        return False
+                    # Catch transient sharing/permission errors before the next stage
+                    # attempts to patch or parse the file.
+                    with open(path, 'rb') as stream:
+                        stream.read(1)
+                    snapshot.append((stat.st_size, getattr(stat, 'st_mtime_ns', int(stat.st_mtime * 1e9))))
+                except OSError:
+                    previous = None
+                    stable_observations = 0
+                    return False
+
+            current = tuple(snapshot)
+            if current == previous:
+                stable_observations += 1
+            else:
+                previous = current
+                stable_observations = 1
+            return stable_observations >= 3
+
+        if callable(getattr(self, 'log', None)):
+            self.log('waiting for DBTool to finish both .dat and .tree files')
+        try:
+            self._wait(ready, timeout, 'the .dat and .tree database files to finish writing')
+        except DBToolError as ex:
+            details = []
+            for path in paths:
+                try:
+                    details.append('%s (%d bytes)' % (path, os.path.getsize(path)))
+                except OSError:
+                    details.append('%s (missing or inaccessible)' % path)
+            raise DBToolError('the DBTool did not produce complete database artifacts: %s. %s'
+                              % ('; '.join(details), ex)) from ex
+        if callable(getattr(self, 'log', None)):
+            self.log('DBTool output files are ready: .dat=%d bytes, .tree=%d bytes' %
+                     (os.path.getsize(paths[0]), os.path.getsize(paths[1])))
+
     def new_db(self, dictionary, db_path, language='Japanese'):
         """db_path: folder\\Name -> creates folder\\Name.dat, Name.tree and Name\\singer.inf."""
         self._menu(CMD_NEW_DB)
@@ -341,7 +399,7 @@ class DBTool:
             raise DBToolError('language %r not offered by the DBTool (it lists %s)' % (language, items))
         box.select(match[0])
         self._ok(dlg, 'Select language')
-        self._wait(lambda: os.path.exists(os.path.abspath(db_path) + '.tree'), 120, 'the new DB files')
+        self._wait_for_db_artifacts(db_path)
         self.db_path = os.path.abspath(db_path)
 
     def load_db(self, db_path):
@@ -881,7 +939,13 @@ def _build(exe, seg_folder, db_path, name, dictionary, language, log, desktop=No
             time.sleep(2)
         finally:
             t.quit()
-        log('EVEC: renamed %d phoneme entries' % dbtool_io.patch_evec_names(os.path.abspath(db_path)))
+        try:
+            log('EVEC: staging phoneme-name updates for both .dat and .tree files')
+            renamed = dbtool_io.patch_evec_names(os.path.abspath(db_path))
+        except Exception as ex:  # noqa: BLE001 - present partial DB output as an actionable DBTool error
+            raise DBToolError('EVEC name patching could not complete; the initial .dat and .tree files '
+                              'must both exist and be fully written. DBTool output: %s' % ex) from ex
+        log('EVEC: renamed %d phoneme entries' % renamed)
         t = DBTool(exe, seg_folder, log, desktop)
     t.expected_art, t.expected_stat = expected_units(seg_folder)
     step = 'creating the DB'

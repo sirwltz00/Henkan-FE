@@ -1181,19 +1181,30 @@ class Converter:
         s = 1.8 * own_conf + 0.35 * mean_conf - 0.5 * min(c.entry.dup, 2)
         if getattr(self, 'typical', None):
             s -= max(0.0, self._atypical(c, i) - 1.0)        # prefer recordings that sound like the bank
-        # Score the source take once and cache it: obvious recording defects
-        # should influence selection, but must not erase naturally breathy or
-        # noisy phonemes from the bank.
+        # Assess only the actual diphone being ranked, not the entire source WAV.
+        # A click or clipped section elsewhere in a long recording should not
+        # penalize a clean unit; conversely a bad local cut should be deprioritized.
+        segs_for_quality = c.segments()
+        quality_start = int(round(segs_for_quality[i][1] * TARGET_SR))
+        quality_end = int(round(segs_for_quality[i + 1][2] * TARGET_SR))
         if c.audio is not None:
-            quality = audio.analyze_audio_quality(c.audio, TARGET_SR)
+            source = np.asarray(c.audio, dtype=np.float32)
+            quality_clip = source[max(0, quality_start):min(len(source), quality_end)]
+            quality_key = (id(c), i)
         else:
             qcache = getattr(self, '_quality_cache', None)
             if qcache is None:
                 qcache = self._quality_cache = {}
-            qkey = c.entry.wav
-            if qkey not in qcache:
-                qcache[qkey] = audio.analyze_audio_quality(self.load(qkey)[0], TARGET_SR)
-            quality = qcache[qkey]
+            quality_key = (os.path.abspath(c.entry.wav), quality_start, quality_end)
+            if quality_key not in qcache:
+                source = self.load(c.entry.wav)[0]
+                local = source[max(0, quality_start):min(len(source), quality_end)]
+                qcache[quality_key] = audio.analyze_audio_quality(local, TARGET_SR)
+            quality_clip = None
+        quality = (audio.analyze_audio_quality(quality_clip, TARGET_SR)
+                   if c.audio is not None else qcache[quality_key])
+        # Quality is deliberately a gentle tiebreaker: it must not erase a
+        # distinctive but naturally airy / noisy phoneme from the voicebank.
         s -= max(0.0, (76.0 - quality['score']) / 18.0) * 0.65
         if c.derived:
             s -= 1.0

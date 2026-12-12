@@ -214,6 +214,9 @@ def load_project(project_file: str | os.PathLike) -> HFEProject:
     if not isinstance(settings, dict) or not isinstance(resources, dict):
         raise ProjectError("The project file is missing valid settings or resource metadata.")
     _validate_project_paths(settings, resources)
+    appearance = settings.get("appearance_mode")
+    if appearance is not None and str(appearance).strip().lower() not in ("system", "light", "dark"):
+        raise ProjectError("The project contains an unsupported appearance mode. Use System, Light, or Dark.")
     return HFEProject(path, data)
 
 

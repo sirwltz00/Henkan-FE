@@ -205,6 +205,30 @@ class ConverterReliability(unittest.TestCase):
         derived = converter.derive_silence(clip)
         self.assertTrue(any(c.derived == 'lead-sil' and c.phns[:2] == ['Sil', 'a'] for c in derived))
 
+    def test_unit_quality_scoring_uses_only_the_selected_diphone(self):
+        source = np.linspace(-0.2, 0.2, SR, dtype=np.float32)
+        analyzed = []
+
+        def record_quality(samples, sample_rate):
+            analyzed.append((len(samples), sample_rate, float(samples[0]), float(samples[-1])))
+            return {"score": 100.0}
+
+        entry = SimpleNamespace(wav="long-recording.wav", dup=0, group="Natural")
+        clip = convert.Clip(entry, ["a", "k"], 0.10, 0.90, [0.40], [True])
+        clip.boundary_confidence = [0.95]
+        converter = convert.Converter.__new__(convert.Converter)
+        converter.typical = {}
+        converter.load = lambda _path: (source, None)
+
+        with unittest.mock.patch.object(convert.audio, "analyze_audio_quality", side_effect=record_quality):
+            score = converter.unit_score(clip, 0)
+
+        self.assertTrue(np.isfinite(score))
+        self.assertEqual(len(analyzed), 1)
+        # The selected [a k] diphone spans 0.10–0.90s, not unrelated WAV regions.
+        self.assertEqual(analyzed[0][0], int(round(0.80 * SR)))
+        self.assertEqual(analyzed[0][1], SR)
+
     def test_audio_cache_is_lru_bounded(self):
         with tempfile.TemporaryDirectory() as root:
             paths = []

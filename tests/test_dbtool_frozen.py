@@ -39,6 +39,82 @@ class NewDb(unittest.TestCase):
         self.assertIn('Singer database Path & Name', str(cm.exception))
 
 
+class NewDbArtifactWait(unittest.TestCase):
+    def test_wait_requires_both_files_and_three_stable_observations(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            base = os.path.join(root, 'Singer')
+            tree = base + '.tree'
+            dat = base + '.dat'
+            with open(tree, 'wb') as stream:
+                stream.write(b'T' * 128)
+
+            t = B.DBTool.__new__(B.DBTool)
+            observations = []
+
+            def fake_wait(condition, timeout, what, poll=0.5):
+                self.assertIn('.dat and .tree', what)
+                # A .tree-only result must not satisfy the readiness condition.
+                observations.append(condition())
+                self.assertFalse(observations[-1])
+                with open(dat, 'wb') as stream:
+                    stream.write(b'D' * 128)
+                # First and second identical samples are not enough.
+                observations.append(condition())
+                self.assertFalse(observations[-1])
+                observations.append(condition())
+                self.assertFalse(observations[-1])
+                # Third identical sample means both files are present and stable.
+                observations.append(condition())
+                self.assertTrue(observations[-1])
+
+            t._wait = fake_wait
+            t._wait_for_db_artifacts(base)
+            self.assertEqual(observations, [False, False, False, True])
+
+    def test_timeout_reports_which_database_artifact_is_missing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            base = os.path.join(root, 'Singer')
+            with open(base + '.tree', 'wb') as stream:
+                stream.write(b'T' * 128)
+            t = B.DBTool.__new__(B.DBTool)
+
+            def fake_wait(condition, timeout, what, poll=0.5):
+                self.assertFalse(condition())
+                raise B.DBToolError('timed out waiting for database files')
+
+            t._wait = fake_wait
+            with self.assertRaisesRegex(B.DBToolError, r'Singer\.dat \(missing or inaccessible\)'):
+                t._wait_for_db_artifacts(base)
+
+    def test_wait_resets_stability_when_file_size_changes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            base = os.path.join(root, 'Singer')
+            for ext in ('.dat', '.tree'):
+                with open(base + ext, 'wb') as stream:
+                    stream.write(b'A' * 128)
+            t = B.DBTool.__new__(B.DBTool)
+            states = []
+
+            def fake_wait(condition, timeout, what, poll=0.5):
+                states.append(condition())
+                self.assertFalse(states[-1])
+                with open(base + '.dat', 'ab') as stream:
+                    stream.write(b'B' * 16)
+                states.append(condition())
+                self.assertFalse(states[-1])
+                states.append(condition())
+                self.assertFalse(states[-1])
+                states.append(condition())
+                self.assertTrue(states[-1])
+
+            t._wait = fake_wait
+            t._wait_for_db_artifacts(base)
+            self.assertEqual(states, [False, False, False, True])
+
+
 class Retry(unittest.TestCase):
     def build(self, effects, hidden):
         calls = []

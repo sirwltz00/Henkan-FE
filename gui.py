@@ -15,7 +15,7 @@ import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog
+from tkinter import filedialog, messagebox
 
 from system_requirements import collect_system_info, evaluate_system, overall_status
 from types import SimpleNamespace
@@ -25,6 +25,7 @@ import customtkinter as ctk
 from hfe_project import (
     HFEProject, ProjectError, create_project, default_projects_directory, load_project,
 )
+from hfe_theme import APPEARANCE_MODES, normalize_appearance_mode, stored_appearance_mode
 
 FROZEN = bool(getattr(sys, 'frozen', False))
 APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else os.path.dirname(os.path.abspath(__file__))
@@ -72,23 +73,63 @@ V3V2_PACK_DB = "Use the Pack & Install page's built DB (.tree)…"
 V_MODE_LABELS = ('auto — v when the bank has ヴ', "v — own phonemes v, v'", "b — sing it as b, b'")
 
 UI_FONT, UI_FONT_BOLD = 'Segoe UI', 'Segoe UI Semibold'
-INK, INK_SOFT = '#1d2230', '#a7adbd'          # header band
-ACCENT = '#d6336c'
+INK, INK_SOFT = '#1d2230', '#a7adbd'          # legacy-compatible neutral tones
 HINT, INFO = '#9aa4b2', '#d4dbe5'
 
-# CustomTkinter theme. Keep the familiar Henkan pink as the single accent;
-# Henkan FE is the independently maintained Fan Edition.
-APP_BG = '#11151d'
-PANEL_BG = '#191f2a'
-CARD_BG = '#202938'
-FIELD_BG = '#111925'
-BORDER = '#303c4d'
-TEXT = '#edf1f7'
-TEXT_MUTED = '#9aa7b8'
-ACCENT_HOVER = '#b92359'
-GOOD = '#42b983'
-WARN = '#e6b35a'
-BAD = '#ef7272'
+# Theme-aware palette.  Each pair is (Light, Dark), supported by CustomTkinter
+# 5.2.x.  Keep a restrained neutral surface system and the familiar Henkan pink.
+APP_BG = ('#f3f5f9', '#11151d')
+PANEL_BG = ('#ffffff', '#191f2a')
+CARD_BG = ('#f8fafc', '#202938')
+FIELD_BG = ('#ffffff', '#111925')
+BORDER = ('#d8e0eb', '#303c4d')
+TEXT = ('#202938', '#edf1f7')
+TEXT_MUTED = ('#667085', '#9aa7b8')
+ACCENT = ('#c0265e', '#d6336c')
+ACCENT_HOVER = ('#a91f52', '#b92359')
+GOOD = ('#16794b', '#42b983')
+WARN = ('#9a6700', '#e6b35a')
+BAD = ('#c03636', '#ef7272')
+HEADER_BG = ('#ffffff', '#0d1118')
+HEADER_TEXT = ('#202938', '#ffffff')
+BUTTON_BG = ('#e8edf5', '#273344')
+BUTTON_HOVER = ('#dce4ef', '#34445b')
+SURFACE_HOVER = ('#edf1f6', '#2b3545')
+FIELD_BUTTON = ('#e2e8f0', '#344258')
+SCROLL_BUTTON = ('#c6d0df', '#45536a')
+CODE_BG = ('#f6f8fb', '#0d131c')
+CODE_TEXT = ('#253247', '#d8e1ed')
+CODE_SELECT = ('#efc3d4', '#5d3150')
+INFO_TEXT = ('#475569', '#b9c7da')
+
+
+def _theme_color(value):
+    """Resolve a Light/Dark pair for classic Tk widgets (CTk accepts pairs directly)."""
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        try:
+            light = ctk.get_appearance_mode().lower() == 'light'
+        except Exception:
+            light = False
+        return value[0] if light else value[1]
+    return value
+
+
+def _tag_native_theme_widget(widget, role):
+    """Register a classic Tk widget with the owning app for palette refreshes."""
+    try:
+        setattr(widget, '_hfe_theme_role', role)
+        owner = widget.winfo_toplevel()
+        # Child dialogs are separate Toplevels. Walk through their masters until
+        # reaching the main App, so native widgets inside an open dialog also
+        # refresh if the user changes appearance mode while that dialog is open.
+        while owner is not None:
+            register = getattr(owner, '_register_native_theme_widget', None)
+            if callable(register):
+                register(widget, role)
+                break
+            owner = getattr(owner, 'master', None)
+    except (AttributeError, tk.TclError):
+        pass
 
 
 def _char_width(value, minimum=32):
@@ -147,7 +188,7 @@ class _StyleCompat:
 
     @staticmethod
     def lookup(*_a, **_kw):
-        return APP_BG
+        return _theme_color(APP_BG)
 
 
 class _CTkFrame(ctk.CTkFrame):
@@ -215,7 +256,7 @@ class _CTkLabel(ctk.CTkLabel):
         elif style in ('Hint.TLabel', 'Wait.TLabel'):
             kwargs.setdefault('text_color', TEXT_MUTED)
         elif style == 'Info.TLabel':
-            kwargs.setdefault('text_color', '#b9c7da')
+            kwargs.setdefault('text_color', INFO_TEXT)
         elif style == 'Rec.TLabel' or style == 'Good.TLabel':
             kwargs.setdefault('text_color', GOOD)
         elif style == 'Splice.TLabel':
@@ -253,7 +294,7 @@ class _CTkLabel(ctk.CTkLabel):
         elif style in ('Hint.TLabel', 'Wait.TLabel'):
             kwargs.setdefault('text_color', TEXT_MUTED)
         elif style == 'Info.TLabel':
-            kwargs.setdefault('text_color', '#b9c7da')
+            kwargs.setdefault('text_color', INFO_TEXT)
         elif style in ('Rec.TLabel', 'Good.TLabel'):
             kwargs.setdefault('text_color', GOOD)
         elif style == 'Splice.TLabel':
@@ -298,8 +339,8 @@ class _CTkButton(ctk.CTkButton):
             kwargs.setdefault('height', 38)
             kwargs.setdefault('font', (UI_FONT_BOLD, 10))
         else:
-            kwargs.setdefault('fg_color', '#303c4d')
-            kwargs.setdefault('hover_color', '#3b4b60')
+            kwargs.setdefault('fg_color', BUTTON_BG)
+            kwargs.setdefault('hover_color', BUTTON_HOVER)
             kwargs.setdefault('text_color', TEXT)
             kwargs.setdefault('height', 32)
         kwargs.setdefault('corner_radius', 8)
@@ -314,7 +355,7 @@ class _CTkCheckbutton(ctk.CTkCheckBox):
         kwargs.setdefault('text_color', TEXT)
         kwargs.setdefault('hover_color', ACCENT_HOVER)
         kwargs.setdefault('fg_color', ACCENT)
-        kwargs.setdefault('border_color', '#6c788a')
+        kwargs.setdefault('border_color', ('#98a2b3', '#6c788a'))
         kwargs.setdefault('font', (UI_FONT, 10))
         kwargs.setdefault('checkbox_width', 18)
         kwargs.setdefault('checkbox_height', 18)
@@ -334,7 +375,7 @@ class _CTkComboBox(ctk.CTkComboBox):
         kwargs.pop('style', None)
         kwargs.setdefault('fg_color', FIELD_BG)
         kwargs.setdefault('border_color', BORDER)
-        kwargs.setdefault('button_color', '#344258')
+        kwargs.setdefault('button_color', FIELD_BUTTON)
         kwargs.setdefault('button_hover_color', ACCENT_HOVER)
         kwargs.setdefault('dropdown_fg_color', CARD_BG)
         kwargs.setdefault('dropdown_text_color', TEXT)
@@ -383,10 +424,10 @@ class _CTkSpinbox(ctk.CTkFrame):
         arrows = ctk.CTkFrame(self, fg_color='transparent', corner_radius=0)
         arrows.grid(row=0, column=1, sticky='ns', padx=(3, 0))
         self.up = ctk.CTkButton(arrows, text='＋', width=23, height=14, corner_radius=4,
-                                fg_color='#303c4d', hover_color='#3b4b60', command=lambda: self._step(1))
+                                fg_color=BUTTON_BG, hover_color=BUTTON_HOVER, command=lambda: self._step(1))
         self.up.pack(side='top')
         self.down = ctk.CTkButton(arrows, text='－', width=23, height=14, corner_radius=4,
-                                  fg_color='#303c4d', hover_color='#3b4b60', command=lambda: self._step(-1))
+                                  fg_color=BUTTON_BG, hover_color=BUTTON_HOVER, command=lambda: self._step(-1))
         self.down.pack(side='bottom')
 
     def _step(self, direction):
@@ -429,7 +470,7 @@ class _CTkScrollbar(ctk.CTkScrollbar):
     def __init__(self, master=None, **kwargs):
         if 'orient' in kwargs:
             kwargs['orientation'] = kwargs.pop('orient')
-        kwargs.setdefault('button_color', '#45536a')
+        kwargs.setdefault('button_color', SCROLL_BUTTON)
         kwargs.setdefault('button_hover_color', ACCENT)
         kwargs.setdefault('fg_color', PANEL_BG)
         super().__init__(master, **kwargs)
@@ -442,7 +483,7 @@ class _CTkProgressBar(ctk.CTkProgressBar):
         if length is not None:
             kwargs.setdefault('width', length)
         kwargs.setdefault('progress_color', ACCENT)
-        kwargs.setdefault('fg_color', '#303a4b')
+        kwargs.setdefault('fg_color', BUTTON_BG)
         kwargs.setdefault('height', 8)
         super().__init__(master, **kwargs)
 
@@ -482,8 +523,8 @@ class _CTkOptionMenu(ctk.CTkOptionMenu):
         kwargs.pop('style', None)
         if 'width' in kwargs:
             kwargs['width'] = _char_width(kwargs['width'], minimum=90)
-        kwargs.setdefault('fg_color', '#303c4d')
-        kwargs.setdefault('button_color', '#45536a')
+        kwargs.setdefault('fg_color', BUTTON_BG)
+        kwargs.setdefault('button_color', SCROLL_BUTTON)
         kwargs.setdefault('button_hover_color', ACCENT_HOVER)
         kwargs.setdefault('dropdown_fg_color', CARD_BG)
         kwargs.setdefault('text_color', TEXT)
@@ -599,8 +640,8 @@ class NavigationPages(ctk.CTkFrame):
         page.grid(row=0, column=0, sticky='nsew')
         page.grid_remove()
         button = ctk.CTkButton(self.nav_buttons, text=text, anchor='w', height=42,
-                               fg_color='transparent', hover_color='#2b3545',
-                               text_color=TEXT_MUTED, font=(UI_FONT, 10), corner_radius=8,
+                               fg_color='transparent', hover_color=SURFACE_HOVER,
+                               text_color=TEXT_MUTED, font=(UI_FONT, 10), corner_radius=10,
                                command=lambda i=index: self.select(i))
         button.pack(fill='x', pady=2)
         self.buttons.append(button)
@@ -627,8 +668,8 @@ class NavigationPages(ctk.CTkFrame):
         for i, button in enumerate(self.buttons):
             active = i == index
             button.configure(fg_color=ACCENT if active else 'transparent',
-                             text_color='#ffffff' if active else TEXT_MUTED,
-                             hover_color=ACCENT_HOVER if active else '#2b3545')
+                             text_color=HEADER_TEXT if active else TEXT_MUTED,
+                             hover_color=ACCENT_HOVER if active else SURFACE_HOVER)
         changed = index != self.current
         self.current = index
         if changed and self._tab_changed:
@@ -653,11 +694,13 @@ class ScrollFrame(ttk.Frame):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, background=APP_BG)
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, background=_theme_color(APP_BG))
+        _tag_native_theme_widget(self.canvas, 'canvas')
         self.vsb = ttk.Scrollbar(self, orient='vertical', command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self.vsb.set)
         self.canvas.pack(side='left', fill='both', expand=True)
-        self.body = tk.Frame(self.canvas, background=APP_BG, borderwidth=0, highlightthickness=0)
+        self.body = tk.Frame(self.canvas, background=_theme_color(APP_BG), borderwidth=0, highlightthickness=0)
+        _tag_native_theme_widget(self.body, 'native_frame')
         self._win = self.canvas.create_window((0, 0), window=self.body, anchor='nw')
         self._wheel_tag = 'HenkanScrollWheel_%x' % id(self)
         self.canvas.bind_class(self._wheel_tag, '<MouseWheel>', self._wheel)
@@ -847,6 +890,9 @@ class App(ctk.CTk):
         self.project = None
         self._project_save_job = None
         self._project_var_traces = []
+        self._native_theme_widgets = []
+        self._last_system_appearance = None
+        self._new_project_window = None
         self._loading_project = False
         self._vars()
         self._default_project_values = {k: self.v[k].get() for k in SAVED}
@@ -884,6 +930,7 @@ class App(ctk.CTk):
     # ------------------------------------------------------------------ state
     def _vars(self):
         S, B, I = tk.StringVar, tk.BooleanVar, tk.IntVar
+        self.appearance_mode_var = S(value='system')
         self.v.update(bank=S(), out=S(), dict=S(), lang=S(value='auto'), colors=S(value='main'), keep=I(value=1),
                       splice=B(value=True), fill=B(value=True), normalize=B(value=True), derive=B(value=True),
                       extend_dict=B(value=True), merge_groups=B(value=False), extras=B(value=True),
@@ -917,6 +964,8 @@ class App(ctk.CTk):
                         self.v[key].set(data[key])
                     except tk.TclError:
                         pass
+            if 'appearance_mode' in data:
+                self.appearance_mode_var.set(normalize_appearance_mode(data.get('appearance_mode')))
             break
         if self.v['v_mode'].get().split()[0] not in ('auto', 'v', 'b'):
             self.v['v_mode'].set(V_MODE_LABELS[0])
@@ -927,8 +976,9 @@ class App(ctk.CTk):
             os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
             self.v['geometry'].set(self.geometry())
             with open(SETTINGS, 'w', encoding='utf-8') as f:
-                json.dump({k: self.v[k].get() for k in ('geometry', 'dbtool', 'dbtool_hidden')},
-                          f, indent=2)
+                json.dump({**{k: self.v[k].get() for k in ('geometry', 'dbtool', 'dbtool_hidden')},
+                       'appearance_mode': normalize_appearance_mode(self.appearance_mode_var.get())},
+                      f, indent=2)
         except OSError:
             pass
         self._save_project()
@@ -978,6 +1028,7 @@ class App(ctk.CTk):
                     finally:
                         self._loading_project = False
             settings = {key: self.v[key].get() for key in PROJECT_SAVED}
+            settings['appearance_mode'] = normalize_appearance_mode(self.appearance_mode_var.get())
             self.project.save(settings)
         except (OSError, ProjectError) as exc:
             self.log('Could not save project: %s\n' % exc, 'err')
@@ -993,9 +1044,10 @@ class App(ctk.CTk):
     # --------------------------------------------------------------------- UI
     def _ui(self):
         """Build the CustomTkinter workspace around the existing, tested workflows."""
-        ctk.set_appearance_mode('dark')
-        ctk.set_default_color_theme('dark-blue')
+        ctk.set_appearance_mode(normalize_appearance_mode(self.appearance_mode_var.get()))
+        ctk.set_default_color_theme('blue')
         self.configure(fg_color=APP_BG)
+        self._native_theme_widgets = []
 
         self.main_shell = ctk.CTkFrame(self, fg_color=APP_BG, corner_radius=0)
         self._header(self.main_shell)
@@ -1050,17 +1102,18 @@ class App(ctk.CTk):
         self.log_body = ttk.Frame(self.log_panel, fg_color='transparent')
         self.log_body.pack(fill='both', expand=True, padx=8, pady=(0, 8))
         self.text = tk.Text(self.log_body, wrap='word', font=('Consolas', 9), height=6, relief='flat',
-                            padx=10, pady=8, background='#0d131c', foreground='#d8e1ed',
-                            insertbackground='#d8e1ed', selectbackground='#5d3150',
-                            highlightthickness=1, highlightbackground=BORDER, borderwidth=0)
+                            padx=10, pady=8, background=_theme_color(CODE_BG), foreground=_theme_color(CODE_TEXT),
+                            insertbackground=_theme_color(CODE_TEXT), selectbackground=_theme_color(CODE_SELECT),
+                            highlightthickness=1, highlightbackground=_theme_color(BORDER), borderwidth=0)
+        _tag_native_theme_widget(self.text, 'text')
         sb = ttk.Scrollbar(self.log_body, command=self.text.yview)
         self.text.configure(yscrollcommand=sb.set)
         sb.pack(side='right', fill='y')
         self.text.pack(fill='both', expand=True)
-        self.text.tag_configure('cmd', foreground='#8ecbff')
-        self.text.tag_configure('ok', foreground='#68d6a4')
-        self.text.tag_configure('warn', foreground='#efc56e')
-        self.text.tag_configure('err', foreground='#ff8b8b')
+        self.text.tag_configure('cmd', foreground=_theme_color(('#1769aa', '#8ecbff')))
+        self.text.tag_configure('ok', foreground=_theme_color(GOOD))
+        self.text.tag_configure('warn', foreground=_theme_color(WARN))
+        self.text.tag_configure('err', foreground=_theme_color(BAD))
 
         # Sticky status / progress footer.
         bar = ttk.Frame(self.main_shell, padding=(16, 6, 16, 10), fg_color='transparent')
@@ -1077,32 +1130,138 @@ class App(ctk.CTk):
         self.bind_all('<F5>', lambda _e: self.scan())
         self._tab_changed()
         self._build_welcome_screen()
+        self._refresh_native_theme_widgets()
+        self._last_system_appearance = ctk.get_appearance_mode().lower()
+        self.after(1400, self._watch_system_appearance)
         self._show_welcome_screen()
 
     def _build_welcome_screen(self):
-        """Build the fresh-start screen shown every time Henkan FE launches."""
+        """Build a calm fresh-start screen with project and appearance controls."""
         self.welcome_screen = ctk.CTkFrame(self, fg_color=APP_BG, corner_radius=0)
-        center = ctk.CTkFrame(self.welcome_screen, fg_color='transparent', width=620)
+        center = ctk.CTkFrame(self.welcome_screen, fg_color=PANEL_BG, width=560,
+                              border_width=1, border_color=BORDER, corner_radius=20)
         center.place(relx=0.5, rely=0.48, anchor='center')
-        ctk.CTkLabel(center, text='Henkan FE', text_color='#ffffff',
-                     font=(UI_FONT_BOLD, 30)).pack(pady=(0, 5))
-        ctk.CTkLabel(center, text='Start with a project', text_color=TEXT_MUTED,
-                     font=(UI_FONT, 14)).pack(pady=(0, 28))
-        ctk.CTkButton(center, text='＋   New Project', height=48, width=280,
+        center.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(center, text='Henkan FE', text_color=HEADER_TEXT,
+                     font=(UI_FONT_BOLD, 30)).grid(row=0, column=0, pady=(34, 4), padx=34)
+        ctk.CTkLabel(center, text='A focused workspace for UTAU → VOCALOID conversion',
+                     text_color=TEXT_MUTED, font=(UI_FONT, 12), wraplength=430,
+                     justify='center').grid(row=1, column=0, pady=(0, 26), padx=34)
+        ctk.CTkButton(center, text='＋   Create new project', height=48, width=300,
                       font=(UI_FONT_BOLD, 14), fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                      command=self._new_project_dialog).pack(pady=7)
-        ctk.CTkButton(center, text='Open Project (.hpf)', height=44, width=280,
-                      font=(UI_FONT, 13), fg_color=CARD_BG, hover_color='#34445b',
-                      command=self._open_project_dialog).pack(pady=7)
+                      corner_radius=10, command=self._new_project_dialog).grid(row=2, column=0, pady=6)
+        ctk.CTkButton(center, text='Open existing project (.hpf)', height=44, width=300,
+                      font=(UI_FONT, 13), fg_color=CARD_BG, hover_color=BUTTON_HOVER,
+                      text_color=TEXT, border_width=1, border_color=BORDER, corner_radius=10,
+                      command=self._open_project_dialog).grid(row=3, column=0, pady=6)
         self.welcome_continue_button = ctk.CTkButton(
-            center, text='Continue Current Project', height=40, width=280,
-            font=(UI_FONT, 12), fg_color='#273344', hover_color='#34445b',
-            command=self._continue_current_project)
+            center, text='Continue current project', height=40, width=300,
+            font=(UI_FONT, 12), fg_color=BUTTON_BG, hover_color=BUTTON_HOVER,
+            text_color=TEXT, corner_radius=10, command=self._continue_current_project)
         self.welcome_note = ctk.CTkLabel(
-            center, text='Each project has its own settings, resources, output and cache.\n'
-            'Henkan FE will not reopen the previous project automatically.',
+            center, text='Projects keep their own resources, output and cache.\n'
+            'Your previous project will never reopen automatically.',
             text_color=TEXT_MUTED, justify='center', font=(UI_FONT, 10))
-        self.welcome_note.pack(pady=(24, 0))
+        self.welcome_note.grid(row=5, column=0, pady=(22, 8), padx=30)
+        theme_row = ctk.CTkFrame(center, fg_color='transparent')
+        theme_row.grid(row=6, column=0, sticky='ew', padx=28, pady=(0, 24))
+        ctk.CTkLabel(theme_row, text='Appearance', text_color=TEXT_MUTED,
+                     font=(UI_FONT, 10)).pack(side='left')
+        self._welcome_theme_button = ctk.CTkButton(theme_row, text=self._appearance_label(), width=96, height=28,
+                      fg_color='transparent', hover_color=SURFACE_HOVER,
+                      text_color=TEXT, border_width=1, border_color=BORDER,
+                      command=self._open_appearance_dialog)
+        self._welcome_theme_button.pack(side='right')
+
+    def _appearance_label(self):
+        mode = normalize_appearance_mode(self.appearance_mode_var.get())
+        return {'system': 'System', 'light': 'Light', 'dark': 'Dark'}[mode]
+
+    def _register_native_theme_widget(self, widget, role):
+        if not hasattr(self, '_native_theme_widgets'):
+            self._native_theme_widgets = []
+        self._native_theme_widgets.append((widget, role))
+
+    def _refresh_native_theme_widgets(self):
+        """Refresh classic Tk widgets; CustomTkinter widgets update their paired colors itself."""
+        for widget, role in tuple(getattr(self, '_native_theme_widgets', ())):
+            try:
+                if not widget.winfo_exists():
+                    continue
+                if role == 'text':
+                    widget.configure(background=_theme_color(CODE_BG), foreground=_theme_color(CODE_TEXT),
+                                     insertbackground=_theme_color(CODE_TEXT),
+                                     selectbackground=_theme_color(CODE_SELECT),
+                                     highlightbackground=_theme_color(BORDER))
+                    widget.tag_configure('cmd', foreground=_theme_color(('#1769aa', '#8ecbff')))
+                    widget.tag_configure('ok', foreground=_theme_color(GOOD))
+                    widget.tag_configure('warn', foreground=_theme_color(WARN))
+                    widget.tag_configure('err', foreground=_theme_color(BAD))
+                elif role == 'listbox':
+                    widget.configure(background=_theme_color(FIELD_BG), foreground=_theme_color(TEXT),
+                                     selectbackground=_theme_color(ACCENT), selectforeground='#ffffff',
+                                     highlightbackground=_theme_color(BORDER),
+                                     highlightcolor=_theme_color(ACCENT))
+                elif role in ('canvas', 'native_frame'):
+                    widget.configure(background=_theme_color(APP_BG))
+            except (tk.TclError, RuntimeError):
+                continue
+        # Update the welcome-page theme label if it has already been built.
+        try:
+            self._welcome_theme_button.configure(text=self._appearance_label())
+        except (AttributeError, tk.TclError):
+            pass
+
+    def _apply_appearance_mode(self, mode, save=True):
+        mode = normalize_appearance_mode(mode)
+        self.appearance_mode_var.set(mode)
+        ctk.set_appearance_mode(mode)
+        self._refresh_native_theme_widgets()
+        if save:
+            try:
+                self._save()
+            except (tk.TclError, OSError):
+                pass
+
+    def _open_appearance_dialog(self):
+        dialog = ctk.CTkToplevel(self)
+        dialog.title('Henkan FE Appearance')
+        dialog.geometry('390x250')
+        dialog.resizable(False, False)
+        dialog.transient(self)
+        dialog.grab_set()
+        panel = ctk.CTkFrame(dialog, fg_color='transparent')
+        panel.pack(fill='both', expand=True, padx=24, pady=22)
+        ctk.CTkLabel(panel, text='Appearance', font=(UI_FONT_BOLD, 20),
+                     text_color=TEXT).pack(anchor='w', pady=(0, 5))
+        ctk.CTkLabel(panel, text='Choose how Henkan FE should look. System follows your OS setting.',
+                     text_color=TEXT_MUTED, font=(UI_FONT, 10), wraplength=330,
+                     justify='left').pack(anchor='w', pady=(0, 16))
+        mode = tk.StringVar(value=self.appearance_mode_var.get().capitalize())
+        ctk.CTkOptionMenu(panel, variable=mode, values=list(APPEARANCE_MODES),
+                          width=330, height=36).pack(fill='x', pady=(0, 18))
+        buttons = ctk.CTkFrame(panel, fg_color='transparent')
+        buttons.pack(fill='x')
+        ctk.CTkButton(buttons, text='Cancel', fg_color=BUTTON_BG, hover_color=BUTTON_HOVER,
+                      text_color=TEXT, command=dialog.destroy, width=110).pack(side='right', padx=(8, 0))
+        def apply():
+            self._apply_appearance_mode(mode.get())
+            dialog.destroy()
+        ctk.CTkButton(buttons, text='Apply', fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      command=apply, width=110).pack(side='right')
+
+    def _watch_system_appearance(self):
+        """Keep native Tk children in sync when the OS appearance changes in System mode."""
+        try:
+            current = ctk.get_appearance_mode().lower()
+            if current != self._last_system_appearance:
+                self._last_system_appearance = current
+                if normalize_appearance_mode(self.appearance_mode_var.get()) == 'system':
+                    self._refresh_native_theme_widgets()
+            if self.winfo_exists():
+                self.after(1400, self._watch_system_appearance)
+        except tk.TclError:
+            return
 
     def _show_welcome_screen(self):
         if getattr(self, 'runner', None) and self.runner.busy:
@@ -1134,18 +1293,76 @@ class App(ctk.CTk):
         self._tab_changed()
 
     def _new_project_dialog(self):
-        name = simpledialog.askstring('New Henkan FE Project', 'Project name:', parent=self)
-        if name is None:
-            return
-        try:
-            project = create_project(DEFAULT_PROJECTS_DIR, name)
-        except ProjectError as exc:
-            messagebox.showwarning('New Project', str(exc), parent=self)
-            return
-        except OSError as exc:
-            messagebox.showerror('New Project', 'Could not create the project folder:\n%s' % exc, parent=self)
-            return
-        self._activate_project(project)
+        if self._new_project_window is not None:
+            try:
+                if self._new_project_window.winfo_exists():
+                    self._new_project_window.focus_force()
+                    return
+            except tk.TclError:
+                pass
+        dialog = ctk.CTkToplevel(self)
+        self._new_project_window = dialog
+        dialog.title('Create Henkan FE Project')
+        dialog.geometry('470x360')
+        dialog.minsize(440, 340)
+        dialog.resizable(False, False)
+        dialog.transient(self)
+        dialog.grab_set()
+        panel = ctk.CTkFrame(dialog, fg_color='transparent')
+        panel.pack(fill='both', expand=True, padx=26, pady=24)
+        ctk.CTkLabel(panel, text='New project', font=(UI_FONT_BOLD, 22),
+                     text_color=TEXT).pack(anchor='w')
+        ctk.CTkLabel(panel, text='Choose a name and the appearance to use for this project.',
+                     text_color=TEXT_MUTED, font=(UI_FONT, 10), wraplength=390,
+                     justify='left').pack(anchor='w', pady=(3, 18))
+        ctk.CTkLabel(panel, text='Project name', text_color=TEXT,
+                     font=(UI_FONT_BOLD, 10)).pack(anchor='w', pady=(0, 6))
+        name_var = tk.StringVar()
+        name_entry = ctk.CTkEntry(panel, textvariable=name_var, height=38,
+                                  placeholder_text='e.g. My UTAU voicebank')
+        name_entry.pack(fill='x', pady=(0, 14))
+        ctk.CTkLabel(panel, text='Appearance', text_color=TEXT,
+                     font=(UI_FONT_BOLD, 10)).pack(anchor='w', pady=(0, 6))
+        mode_var = tk.StringVar(value=self.appearance_mode_var.get().capitalize())
+        ctk.CTkOptionMenu(panel, variable=mode_var, values=list(APPEARANCE_MODES),
+                          height=36).pack(fill='x')
+        ctk.CTkLabel(panel, text='Project folder: %s' % DEFAULT_PROJECTS_DIR,
+                     text_color=TEXT_MUTED, font=(UI_FONT, 9), wraplength=390,
+                     justify='left').pack(anchor='w', pady=(12, 18))
+        buttons = ctk.CTkFrame(panel, fg_color='transparent')
+        buttons.pack(fill='x', side='bottom')
+        def cancel():
+            dialog.destroy()
+            self._new_project_window = None
+        def create():
+            name = name_var.get().strip()
+            if not name:
+                messagebox.showwarning('New Project', 'Enter a project name first.', parent=dialog)
+                name_entry.focus_set()
+                return
+            try:
+                project = create_project(DEFAULT_PROJECTS_DIR, name)
+                project.save({'appearance_mode': normalize_appearance_mode(mode_var.get())})
+            except ProjectError as exc:
+                messagebox.showwarning('New Project', str(exc), parent=dialog)
+                return
+            except OSError as exc:
+                messagebox.showerror('New Project', 'Could not create the project folder:\n%s' % exc,
+                                     parent=dialog)
+                return
+            self.appearance_mode_var.set(normalize_appearance_mode(mode_var.get()))
+            dialog.destroy()
+            self._new_project_window = None
+            self._activate_project(project)
+        ctk.CTkButton(buttons, text='Cancel', width=112, height=36,
+                      fg_color=BUTTON_BG, hover_color=BUTTON_HOVER, text_color=TEXT,
+                      command=cancel).pack(side='right', padx=(8, 0))
+        ctk.CTkButton(buttons, text='Create project', width=132, height=36,
+                      fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                      command=create).pack(side='right')
+        dialog.protocol('WM_DELETE_WINDOW', cancel)
+        name_entry.focus_set()
+        dialog.bind('<Return>', lambda _event: create())
 
     def _open_project_dialog(self):
         if (getattr(self, 'runner', None) and self.runner.busy) or getattr(self, '_v3v2_busy', False):
@@ -1196,6 +1413,8 @@ class App(ctk.CTk):
                 except (KeyError, tk.TclError):
                     pass
             settings = project.resolve_settings()
+            project_mode = stored_appearance_mode(settings, self.appearance_mode_var.get())
+            self._apply_appearance_mode(project_mode, save=False)
             for key, value in settings.items():
                 if key in PROJECT_SAVED:
                     try:
@@ -1391,7 +1610,7 @@ class App(ctk.CTk):
                           'Use the workflow sidebar for conversion options, database building, packaging and V3 → V2 tools.', style='Hint.TLabel').grid(
             row=8, column=0, sticky='w', pady=(20, 0))
         ctk.CTkButton(f, text='PC requirements & compatibility check', height=34,
-                      fg_color=CARD_BG, hover_color='#2b3545', text_color=TEXT,
+                      fg_color=CARD_BG, hover_color=SURFACE_HOVER, text_color=TEXT,
                       border_width=1, border_color=BORDER,
                       command=lambda: self.nb.select(5)).grid(row=9, column=0, sticky='w', pady=(12, 4))
         self._easy_run = None
@@ -1706,7 +1925,7 @@ class App(ctk.CTk):
 
     def _header(self, parent):
         from u2v import __version__
-        h = ctk.CTkFrame(parent, height=76, fg_color='#0d1118', corner_radius=0)
+        h = ctk.CTkFrame(parent, height=72, fg_color=HEADER_BG, corner_radius=0)
         h.pack(fill='x')
         h.pack_propagate(False)
         brand_icon_path = os.path.join(BRAND_ASSET_DIR, 'henkan-icon-128.png')
@@ -1726,23 +1945,25 @@ class App(ctk.CTk):
             mark = ctk.CTkFrame(h, width=48, height=48, fg_color=ACCENT, corner_radius=13)
             mark.pack(side='left', padx=(18, 12), pady=14)
             mark.pack_propagate(False)
-            ctk.CTkLabel(mark, text='変', text_color='#ffffff',
+            ctk.CTkLabel(mark, text='変', text_color=HEADER_TEXT,
                          font=('Yu Gothic UI', 21, 'bold')).place(relx=0.5, rely=0.48, anchor='center')
         title_box = ctk.CTkFrame(h, fg_color='transparent')
         title_box.pack(side='left', pady=12)
-        ctk.CTkLabel(title_box, text='Henkan FE', text_color='#ffffff',
+        ctk.CTkLabel(title_box, text='Henkan FE', text_color=HEADER_TEXT,
                      font=(UI_FONT_BOLD, 17)).pack(anchor='w')
         ctk.CTkLabel(title_box, text='FAN EDITION  ·  UTAU → VOCALOID',
                      text_color=TEXT_MUTED, font=(UI_FONT, 9)).pack(anchor='w', pady=(1, 0))
         self.header_project_label = ctk.CTkLabel(h, text='No project open', text_color=TEXT_MUTED,
                                                  font=(UI_FONT, 9))
         self.header_project_label.pack(side='left', padx=24)
-        ctk.CTkButton(h, text='Open', width=68, height=30, fg_color='#273344',
-                      hover_color='#34445b', command=self._open_project_dialog).pack(side='right', padx=(4, 12))
+        ctk.CTkButton(h, text='Theme', width=76, height=30, fg_color=BUTTON_BG,
+                      hover_color=BUTTON_HOVER, command=self._open_appearance_dialog).pack(side='right', padx=4)
+        ctk.CTkButton(h, text='Open', width=68, height=30, fg_color=BUTTON_BG,
+                      hover_color=BUTTON_HOVER, command=self._open_project_dialog).pack(side='right', padx=(4, 12))
         ctk.CTkButton(h, text='Save', width=68, height=30, fg_color=ACCENT,
                       hover_color=ACCENT_HOVER, command=self._save_project).pack(side='right', padx=4)
-        ctk.CTkButton(h, text='Projects', width=76, height=30, fg_color='#273344',
-                      hover_color='#34445b', command=self._show_welcome_screen).pack(side='right', padx=4)
+        ctk.CTkButton(h, text='Projects', width=76, height=30, fg_color=BUTTON_BG,
+                      hover_color=BUTTON_HOVER, command=self._show_welcome_screen).pack(side='right', padx=4)
         ctk.CTkLabel(h, text='v' + __version__, text_color=TEXT_MUTED,
                      font=(UI_FONT, 9)).pack(side='right', padx=10)
 
@@ -1784,8 +2005,8 @@ class App(ctk.CTk):
         box.pack(fill='both', expand=True, pady=4)
         self.glist = tk.Listbox(box, selectmode='extended', height=9, width=30, exportselection=False,
                                 activestyle='none', relief='flat', borderwidth=0, highlightthickness=1,
-                                highlightbackground=BORDER, highlightcolor=ACCENT, background=FIELD_BG,
-                                foreground=TEXT, selectbackground=ACCENT, selectforeground='#ffffff',
+                                highlightbackground=_theme_color(BORDER), highlightcolor=_theme_color(ACCENT), background=_theme_color(FIELD_BG),
+                                foreground=_theme_color(TEXT), selectbackground=_theme_color(ACCENT), selectforeground='#ffffff',
                                 font=(UI_FONT, 10))
         gsb = ttk.Scrollbar(box, command=self.glist.yview)
         self.glist.configure(yscrollcommand=gsb.set)
@@ -2048,9 +2269,10 @@ class App(ctk.CTk):
         g.columnconfigure(0, weight=1)
         g.columnconfigure(1, weight=0)
         self.v3v2_lib = tk.Listbox(g, height=6, exportselection=False, activestyle='none', relief='flat',
-                                   borderwidth=0, highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACCENT,
-                                   background=FIELD_BG, foreground=TEXT, selectbackground=ACCENT,
+                                   borderwidth=0, highlightthickness=1, highlightbackground=_theme_color(BORDER), highlightcolor=_theme_color(ACCENT),
+                                   background=_theme_color(FIELD_BG), foreground=_theme_color(TEXT), selectbackground=_theme_color(ACCENT),
                                    selectforeground='#ffffff', font=(UI_FONT, 10))
+        _tag_native_theme_widget(self.v3v2_lib, 'listbox')
         self.v3v2_lib.grid(row=0, column=0, sticky='nsew', padx=(0, 10))
         b = ttk.Frame(g)
         b.grid(row=0, column=1, sticky='n')
@@ -2483,9 +2705,10 @@ class App(ctk.CTk):
         body = ttk.Frame(frame)
         body.pack(fill='both', expand=True)
         view = tk.Text(body, wrap='none', font=('Consolas', 9), padx=8, pady=6,
-                       background='#0d131c', foreground='#d8e1ed', insertbackground='#d8e1ed',
-                       selectbackground='#5d3150', highlightthickness=1,
-                       highlightbackground=BORDER, borderwidth=0)
+                       background=_theme_color(CODE_BG), foreground=_theme_color(CODE_TEXT), insertbackground=_theme_color(CODE_TEXT),
+                       selectbackground=_theme_color(CODE_SELECT), highlightthickness=1,
+                       highlightbackground=_theme_color(BORDER), borderwidth=0)
+        _tag_native_theme_widget(view, 'text')
         ys = ttk.Scrollbar(body, orient='vertical', command=view.yview)
         xs = ttk.Scrollbar(frame, orient='horizontal', command=view.xview)
         view.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
@@ -2915,12 +3138,14 @@ class App(ctk.CTk):
         holder.grid(row=1, column=0, sticky='nsew')
         holder.columnconfigure(0, weight=1)
         holder.rowconfigure(0, weight=1)
-        canvas = tk.Canvas(holder, highlightthickness=0, borderwidth=0, background=APP_BG)
+        canvas = tk.Canvas(holder, highlightthickness=0, borderwidth=0, background=_theme_color(APP_BG))
+        _tag_native_theme_widget(canvas, 'canvas')
         scroll = ttk.Scrollbar(holder, orient='vertical', command=canvas.yview)
         canvas.configure(yscrollcommand=scroll.set)
         canvas.grid(row=0, column=0, sticky='nsew')
         scroll.grid(row=0, column=1, sticky='ns')
-        table = tk.Frame(canvas, background=APP_BG, borderwidth=0, highlightthickness=0)
+        table = tk.Frame(canvas, background=_theme_color(APP_BG), borderwidth=0, highlightthickness=0)
+        _tag_native_theme_widget(table, 'native_frame')
         window = canvas.create_window((0, 0), window=table, anchor='nw')
         table.bind('<Configure>', lambda _e: canvas.configure(scrollregion=canvas.bbox('all')))
         canvas.bind('<Configure>', lambda e: canvas.itemconfigure(window, width=e.width))
@@ -3235,7 +3460,7 @@ class App(ctk.CTk):
             ok, msg = _C.status_of(cid)
             status.set(msg)
             try:
-                status_lb.configure(foreground='#107010' if ok else '#c00000')
+                status_lb.configure(foreground=GOOD if ok else BAD)
             except Exception:                                      # noqa: BLE001 - cosmetic only
                 pass
             parts = _C.describe_compid(cand.get())
@@ -3255,7 +3480,7 @@ class App(ctk.CTk):
             except Exception as ex:                                # noqa: BLE001 - show, don't crash
                 status.set('%s' % ex)
                 try:
-                    status_lb.configure(foreground='#c00000')
+                    status_lb.configure(foreground=BAD)
                 except Exception:                                  # noqa: BLE001 - cosmetic only
                     pass
 
@@ -3277,7 +3502,7 @@ class App(ctk.CTk):
             except Exception as ex:                                # noqa: BLE001 - show, don't crash
                 status.set('%s' % ex)
                 try:
-                    status_lb.configure(foreground='#c00000')
+                    status_lb.configure(foreground=BAD)
                 except Exception:                                  # noqa: BLE001 - cosmetic only
                     pass
 
@@ -3509,8 +3734,8 @@ class App(ctk.CTk):
 
 
 def main(startup_project=None):
-    ctk.set_appearance_mode('dark')
-    ctk.set_default_color_theme('dark-blue')
+    ctk.set_appearance_mode(normalize_appearance_mode(self.appearance_mode_var.get()))
+    ctk.set_default_color_theme('blue')
     if sys.platform == 'win32':
         try:
             import ctypes

@@ -2,8 +2,10 @@
 
 Formats were reverse-engineered from VocaloidDBTool3.exe, see FORMATS.md.
 """
+import os
 import re
 import struct
+import tempfile
 from dataclasses import dataclass, field
 
 
@@ -106,41 +108,105 @@ def write_dictionary(path, d, suffixes=(), vowels_only=False):
 
 
 def patch_evec_names(db_path):
-    """In <db>.dat and <db>.tree, rename "aX1" -> "a#1" inside the phoneme dictionary chunk (PHDC, which
-    holds the PHG2 group lists too). Same length, so no offsets change. Returns the number renamed."""
+    """Patch EVEC stand-in names in both DBTool artifacts as one safe operation.
+
+    Both files are read and patched in memory first. Temporary files are written
+    beside the originals, then replaced. If the second replacement fails after
+    the first succeeded, the original first file is restored before the error is
+    raised. All replacements retain their original byte lengths, so offsets do
+    not change.
+    """
+    required = (db_path + '.dat', db_path + '.tree')
+    missing = [path for path in required if not os.path.isfile(path)]
+    if missing:
+        raise FileNotFoundError('cannot patch EVEC phoneme names: DBTool did not create both required '
+                                'database files; missing: %s' % ', '.join(missing))
     sx = EVEC_STANDIN.encode()
 
     def fix(name):
         m = re.fullmatch(rb'([\x21-\x7e]+)' + sx + rb'(\d+)', name)
         return m.group(1) + b'#' + m.group(2) if m else None
-    n = 0
-    for ext in ('.dat', '.tree'):
-        fn = db_path + ext
-        with open(fn, 'rb') as f:
-            data = bytearray(f.read())
+
+    originals = {}
+    replacements = {}
+    total_renamed = 0
+    for fn in required:
+        with open(fn, 'rb') as stream:
+            original = stream.read()
+        data = bytearray(original)
         i = data.find(b'PHDC')
-        if i < 0:
-            continue
-        size, _, count = struct.unpack('<III', data[i + 4:i + 16])
-        for k in range(count):                       # PHDC: 31-byte records, 30-byte NUL-padded name
-            p = i + 16 + 31 * k
-            name = bytes(data[p:p + 30]).split(b'\0')[0]
-            new = fix(name)
-            if new:
-                data[p:p + len(new)] = new
-                n += 1
-        g = data.find(b'PHG2', i, i + size)          # PHG2 group lists: u32 length + name
-        while 0 <= g < i + size:
-            for m in re.finditer(rb'([\x02-\x1e])\x00\x00\x00', bytes(data[g:i + size])):
-                ln, p = m.group(1)[0], g + m.end()
-                new = fix(bytes(data[p:p + ln]))
-                if new and len(new) == ln:
-                    data[p:p + ln] = new
-                    n += 1
-            break
-        with open(fn, 'wb') as f:
-            f.write(bytes(data))
-    return n
+        renamed = 0
+        if i >= 0:
+            if i + 16 > len(data):
+                raise ValueError('truncated PHDC header in %s' % fn)
+            size, _, count = struct.unpack('<III', data[i + 4:i + 16])
+            if i + 16 + count * 31 > len(data) or (size and i + size > len(data)):
+                raise ValueError('truncated PHDC records in %s' % fn)
+            for k in range(count):
+                pos = i + 16 + 31 * k
+                name = bytes(data[pos:pos + 30]).split(b'\0')[0]
+                changed = fix(name)
+                if changed:
+                    data[pos:pos + len(changed)] = changed
+                    renamed += 1
+            chunk_end = min(len(data), i + size) if size else len(data)
+            group_chunk = data.find(b'PHG2', i, chunk_end)
+            if group_chunk >= 0:
+                for match in re.finditer(rb'([\x02-\x1e])\x00\x00\x00', bytes(data[group_chunk:chunk_end])):
+                    length = match.group(1)[0]
+                    pos = group_chunk + match.end()
+                    changed = fix(bytes(data[pos:pos + length]))
+                    if changed and len(changed) == length:
+                        data[pos:pos + length] = changed
+                        renamed += 1
+        originals[fn] = original
+        replacements[fn] = bytes(data)
+        total_renamed += renamed
+
+    staged = {}
+    replaced = []
+    try:
+        # Stage every output before replacing either original file.
+        for fn, payload in replacements.items():
+            directory = os.path.dirname(os.path.abspath(fn)) or os.curdir
+            fd, temporary = tempfile.mkstemp(prefix='.henkan-evec-', suffix='.tmp', dir=directory)
+            staged[fn] = temporary
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+        for fn in required:
+            os.replace(staged[fn], fn)
+            replaced.append(fn)
+    except OSError as exc:
+        rollback_errors = []
+        for fn in reversed(replaced):
+            try:
+                directory = os.path.dirname(os.path.abspath(fn)) or os.curdir
+                fd, restore_path = tempfile.mkstemp(prefix='.henkan-evec-restore-', suffix='.tmp', dir=directory)
+                try:
+                    with os.fdopen(fd, 'wb') as stream:
+                        stream.write(originals[fn])
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(restore_path, fn)
+                finally:
+                    if os.path.exists(restore_path):
+                        os.unlink(restore_path)
+            except OSError as rollback_exc:
+                rollback_errors.append('%s: %s' % (fn, rollback_exc))
+        if rollback_errors:
+            raise OSError('EVEC patch failed (%s); rollback also failed: %s' %
+                          (exc, '; '.join(rollback_errors))) from exc
+        raise
+    finally:
+        for temporary in staged.values():
+            try:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+            except OSError:
+                pass
+    return total_renamed
 
 
 def art_key(parts):

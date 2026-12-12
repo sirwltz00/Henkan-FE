@@ -72,11 +72,11 @@ default there. For everything else, use the workflow sidebar:
 | **Pack & Install** | `.ddb` + `.ddi` + `.vvd`, a CompID, and an install into any VOCALOID editor on the PC |
 | **V3 → V2** | V3/V4 banks rewritten so VOCALOID2 can sing them |
 
-The dark CustomTkinter interface uses a persistent workflow sidebar, rounded panels and the familiar Henkan pink accent. The collapsible activity console shows exactly what the command line prints, with warnings in yellow. The status
+The theme-aware CustomTkinter interface uses a persistent workflow sidebar, rounded panels, clearer spacing and the familiar Henkan pink accent. Choose **Light**, **Dark** or **System** in the New Project window or from the Theme button; the selection is saved per project. System follows the operating-system appearance where supported by CustomTkinter. The collapsible activity console shows exactly what the command line prints, with warnings in yellow. The status
 footer shows progress and how long the current step has taken. The source-bank row includes an
 **OTO Inspector** for unmapped aliases and broken WAV references; the Convert and Build pages include an
 **Audio QA** report and a conversion **Preflight / Validate** action. Ctrl+L clears the log and F5 rescans the bank.
-Window size and DBTool preferences are application-wide; workflow and conversion settings are saved inside each project.
+Window size and DBTool preferences are application-wide; appearance, workflow and conversion settings are saved inside each project.
 
 ## 🗂 Henkan FE projects (`.hpf`)
 
@@ -126,6 +126,8 @@ VOCALOID editor locations remain machine-specific prerequisites and are not copi
 | One recording just renders badly no matter what | `--avoid "g' i"` rebuilds that unit from other recordings instead |
 | Notes jump in volume | Units are matched using perceptually weighted vowel levels, with peak headroom protection |
 | A boundary is uncertain | Acoustic confidence combines spectral, voicing, transient and energy cues; weak evidence keeps the appropriate OTO timing prior |
+| One section of a long recording is noisy or clipped | Candidate quality scoring now evaluates the actual diphone span being selected, rather than penalizing every unit from the entire WAV |
+| EVEC database patching is interrupted by a file-access error | Henkan FE stages both `.dat` and `.tree` changes before replacing either file, and attempts to restore the original if the second replacement fails |
 | An OTO line has a comma alias or nested/case-mismatched WAV path | Parses the final five timing fields separately, preserves the alias text, and resolves relative WAV paths component-by-component |
 | Different `prefix.map` files exist in different appends | Applies each map only to its own folder and descendants instead of leaking suffix rules across unrelated appends |
 | A converter cut is based on the wrong OTO marker | Uses the fixed-region/consonant marker for C→V, overlap for V→C, and preutterance as note-onset context/fallback |
