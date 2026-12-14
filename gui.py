@@ -87,6 +87,13 @@ def tr(value):
 def _bold_font(size):
     return (UI_FONT, size, 'bold')
 
+def _apply_ui_font_weight(kwargs):
+    """Use the bundled M PLUS 1p Bold face for standard UI controls."""
+    font = kwargs.get('font')
+    if isinstance(font, (tuple, list)) and len(font) == 2 and font[0] == UI_FONT:
+        kwargs['font'] = (font[0], font[1], 'bold')
+    return kwargs
+
 UI_FONT, UI_FONT_BOLD = 'M PLUS 1p', 'M PLUS 1p'
 INK, INK_SOFT = '#1d2230', '#a7adbd'          # legacy-compatible neutral tones
 HINT, INFO = '#9aa4b2', '#d4dbe5'
@@ -284,6 +291,7 @@ class _CTkLabel(ctk.CTkLabel):
         kwargs.setdefault('font', (UI_FONT, 11))
         kwargs.setdefault('text_color', TEXT)
         kwargs.setdefault('fg_color', 'transparent')
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
         self._textvar = variable
         self._textvar_trace = None
@@ -299,8 +307,9 @@ class _CTkLabel(ctk.CTkLabel):
 
     def configure(self, **kwargs):
         if 'text' in kwargs and isinstance(kwargs['text'], str):
-            self._hfe_i18n_source = kwargs['text']
-            kwargs['text'] = tr(kwargs['text'])
+            if not getattr(self, '_hfe_i18n_retranslating', False):
+                self._hfe_i18n_source = kwargs['text']
+                kwargs['text'] = tr(kwargs['text'])
         if 'foreground' in kwargs:
             kwargs['text_color'] = kwargs.pop('foreground')
         if 'background' in kwargs:
@@ -342,6 +351,7 @@ class _CTkEntry(ctk.CTkEntry):
         kwargs.setdefault('placeholder_text_color', TEXT_MUTED)
         kwargs.setdefault('height', 36)
         kwargs.setdefault('font', (UI_FONT, 11))
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
 
 
@@ -374,12 +384,14 @@ class _CTkButton(ctk.CTkButton):
         kwargs.setdefault('corner_radius', 10)
         kwargs.setdefault('text_color', TEXT)
         kwargs.setdefault('font', (UI_FONT, 11))
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
 
     def configure(self, **kwargs):
         if 'text' in kwargs and isinstance(kwargs['text'], str):
-            self._hfe_i18n_source = kwargs['text']
-            kwargs['text'] = tr(kwargs['text'])
+            if not getattr(self, '_hfe_i18n_retranslating', False):
+                self._hfe_i18n_source = kwargs['text']
+                kwargs['text'] = tr(kwargs['text'])
         return super().configure(**kwargs)
 
     config = configure
@@ -387,6 +399,9 @@ class _CTkButton(ctk.CTkButton):
 
 class _CTkCheckbutton(ctk.CTkCheckBox):
     def __init__(self, master=None, **kwargs):
+        if isinstance(kwargs.get('text'), str):
+            self._hfe_i18n_source = kwargs['text']
+            kwargs['text'] = tr(kwargs['text'])
         kwargs.pop('style', None)
         if 'width' in kwargs:
             kwargs['width'] = _char_width(kwargs['width'], minimum=22)
@@ -398,7 +413,17 @@ class _CTkCheckbutton(ctk.CTkCheckBox):
         kwargs.setdefault('font', (UI_FONT, 11))
         kwargs.setdefault('checkbox_width', 18)
         kwargs.setdefault('checkbox_height', 18)
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
+
+    def configure(self, **kwargs):
+        if 'text' in kwargs and isinstance(kwargs['text'], str):
+            if not getattr(self, '_hfe_i18n_retranslating', False):
+                self._hfe_i18n_source = kwargs['text']
+                kwargs['text'] = tr(kwargs['text'])
+        return super().configure(**kwargs)
+
+    config = configure
 
 
 class _CTkComboBox(ctk.CTkComboBox):
@@ -424,6 +449,7 @@ class _CTkComboBox(ctk.CTkComboBox):
         kwargs.setdefault('dropdown_font', (UI_FONT, 11))
         kwargs.setdefault('height', 36)
         kwargs['command'] = self._selected
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
 
     def _selected(self, value):
@@ -569,6 +595,7 @@ class _CTkOptionMenu(ctk.CTkOptionMenu):
         kwargs.setdefault('dropdown_fg_color', CARD_BG)
         kwargs.setdefault('text_color', TEXT)
         kwargs.setdefault('font', (UI_FONT, 11))
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, variable=variable, values=list(values), **kwargs)
         if default is not None:
             self.set(default)
@@ -581,8 +608,9 @@ class _CTkLabelFrame(_CTkFrame):
         text = ''
         if labelwidget is not None:
             try:
-                text = labelwidget.cget('text').strip()
-            except tk.TclError:
+                source_text = getattr(labelwidget, '_hfe_i18n_source', None)
+                text = (source_text if isinstance(source_text, str) else labelwidget.cget('text')).strip()
+            except (tk.TclError, AttributeError):
                 pass
             try:
                 labelwidget.destroy()
@@ -667,12 +695,14 @@ class _LocalizedCTkLabel(_CTkLabelBase):
             kwargs['text'] = tr(kwargs['text'])
         kwargs.setdefault('font', (UI_FONT, 11))
         kwargs.setdefault('text_color', TEXT)
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
 
     def configure(self, **kwargs):
         if 'text' in kwargs and isinstance(kwargs['text'], str):
-            self._hfe_i18n_source = kwargs['text']
-            kwargs['text'] = tr(kwargs['text'])
+            if not getattr(self, '_hfe_i18n_retranslating', False):
+                self._hfe_i18n_source = kwargs['text']
+                kwargs['text'] = tr(kwargs['text'])
         return super().configure(**kwargs)
 
     config = configure
@@ -691,12 +721,14 @@ class _LocalizedCTkButton(_CTkButtonBase):
             kwargs.setdefault('text_color', TEXT)
         kwargs.setdefault('text_color_disabled', TEXT_MUTED)
         kwargs.setdefault('corner_radius', 10)
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
 
     def configure(self, **kwargs):
         if 'text' in kwargs and isinstance(kwargs['text'], str):
-            self._hfe_i18n_source = kwargs['text']
-            kwargs['text'] = tr(kwargs['text'])
+            if not getattr(self, '_hfe_i18n_retranslating', False):
+                self._hfe_i18n_source = kwargs['text']
+                kwargs['text'] = tr(kwargs['text'])
         return super().configure(**kwargs)
 
     config = configure
@@ -709,6 +741,7 @@ class _LocalizedCTkEntry(_CTkEntryBase):
         kwargs.setdefault('fg_color', FIELD_BG)
         kwargs.setdefault('border_color', BORDER)
         kwargs.setdefault('height', 36)
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
 
 
@@ -718,6 +751,7 @@ class _LocalizedCTkOptionMenu(_CTkOptionMenuBase):
         kwargs.setdefault('dropdown_font', (UI_FONT, 11))
         kwargs.setdefault('text_color', TEXT)
         kwargs.setdefault('text_color_disabled', TEXT_MUTED)
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
 
 
@@ -729,12 +763,14 @@ class _LocalizedCTkCheckBox(_CTkCheckBoxBase):
         kwargs.setdefault('font', (UI_FONT, 11))
         kwargs.setdefault('text_color', TEXT)
         kwargs.setdefault('text_color_disabled', TEXT_MUTED)
+        _apply_ui_font_weight(kwargs)
         super().__init__(master, **kwargs)
 
     def configure(self, **kwargs):
         if 'text' in kwargs and isinstance(kwargs['text'], str):
-            self._hfe_i18n_source = kwargs['text']
-            kwargs['text'] = tr(kwargs['text'])
+            if not getattr(self, '_hfe_i18n_retranslating', False):
+                self._hfe_i18n_source = kwargs['text']
+                kwargs['text'] = tr(kwargs['text'])
         return super().configure(**kwargs)
 
     config = configure
@@ -759,8 +795,11 @@ class NavigationPages(ctk.CTkFrame):
         self.sidebar.grid_propagate(False)
         _LocalizedCTkLabel(self.sidebar, text='WORKSPACE', text_color=TEXT_MUTED,
                      font=_bold_font(10)).pack(anchor='w', padx=18, pady=(18, 10))
-        self.nav_buttons = ctk.CTkFrame(self.sidebar, fg_color='transparent')
-        self.nav_buttons.pack(fill='x', padx=9)
+        self.nav_scroll = ScrollFrame(self.sidebar, background=PANEL_BG)
+        self.nav_scroll.pack(fill='both', expand=True, padx=6, pady=(0, 6))
+        self.nav_buttons = ctk.CTkFrame(self.nav_scroll.body, fg_color='transparent')
+        self.nav_buttons.pack(fill='x', expand=True, padx=3, pady=2)
+        self.nav_buttons.pack_propagate(True)
         self.page_area = ctk.CTkFrame(self, fg_color='transparent', corner_radius=0)
         self.page_area.grid(row=0, column=1, sticky='nsew')
         self.page_area.grid_columnconfigure(0, weight=1)
@@ -799,6 +838,10 @@ class NavigationPages(ctk.CTkFrame):
         for i, page in enumerate(self.pages):
             if i == index:
                 page.grid()
+                try:
+                    page.tkraise()
+                except tk.TclError:
+                    pass
             else:
                 page.grid_remove()
         for i, button in enumerate(self.buttons):
@@ -828,20 +871,26 @@ class NavigationPages(ctk.CTkFrame):
 class ScrollFrame(ttk.Frame):
     """A frame whose .body scrolls vertically when its content exceeds the viewport."""
 
-    def __init__(self, parent):
+    def __init__(self, parent, background=APP_BG):
         super().__init__(parent)
-        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, background=_theme_color(APP_BG))
-        _tag_native_theme_widget(self.canvas, 'canvas')
+        self._scroll_background = background
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, background=_theme_color(background))
+        _tag_native_theme_widget(self.canvas, 'panel_canvas' if background == PANEL_BG else 'canvas')
         self.vsb = ttk.Scrollbar(self, orient='vertical', command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self.vsb.set)
         self.canvas.pack(side='left', fill='both', expand=True)
-        self.body = tk.Frame(self.canvas, background=_theme_color(APP_BG), borderwidth=0, highlightthickness=0)
-        _tag_native_theme_widget(self.body, 'native_frame')
+        self.body = tk.Frame(self.canvas, background=_theme_color(background), borderwidth=0, highlightthickness=0)
+        _tag_native_theme_widget(self.body, 'panel_frame' if background == PANEL_BG else 'native_frame')
         self._win = self.canvas.create_window((0, 0), window=self.body, anchor='nw')
         self._wheel_tag = 'HenkanScrollWheel_%x' % id(self)
+        self._middle_last_y = None
+        self._middle_remainder = 0
         self.canvas.bind_class(self._wheel_tag, '<MouseWheel>', self._wheel)
         self.canvas.bind_class(self._wheel_tag, '<Button-4>', self._wheel)
         self.canvas.bind_class(self._wheel_tag, '<Button-5>', self._wheel)
+        self.canvas.bind_class(self._wheel_tag, '<Button-2>', self._middle_scroll_start)
+        self.canvas.bind_class(self._wheel_tag, '<B2-Motion>', self._middle_scroll_move)
+        self.canvas.bind_class(self._wheel_tag, '<ButtonRelease-2>', self._middle_scroll_end)
         self.body.bind('<Configure>', self._fit)
         self.canvas.bind('<Configure>', self._fit)
         self._tag_wheel_widgets(self.canvas)
@@ -870,6 +919,30 @@ class ScrollFrame(ttk.Frame):
         elif self.vsb.winfo_ismapped():
             self.vsb.pack_forget()
             self.canvas.yview_moveto(0)
+
+    def _middle_scroll_start(self, ev):
+        if not self.winfo_ismapped() or not self.vsb.winfo_ismapped():
+            return None
+        self._middle_last_y = getattr(ev, 'y_root', 0)
+        self._middle_remainder = 0
+        return 'break'
+
+    def _middle_scroll_move(self, ev):
+        if self._middle_last_y is None:
+            return None
+        current_y = getattr(ev, 'y_root', self._middle_last_y)
+        self._middle_remainder += self._middle_last_y - current_y
+        self._middle_last_y = current_y
+        units = int(self._middle_remainder / 22)
+        if units:
+            self.canvas.yview_scroll(units, 'units')
+            self._middle_remainder -= units * 22
+        return 'break'
+
+    def _middle_scroll_end(self, _ev=None):
+        self._middle_last_y = None
+        self._middle_remainder = 0
+        return 'break'
 
     def _wheel(self, ev):
         if not self.winfo_ismapped() or not self.vsb.winfo_ismapped():
@@ -1264,7 +1337,7 @@ class App(ctk.CTk):
         self.log_toggle.pack(side='right')
         self.log_body = ttk.Frame(self.log_panel, fg_color='transparent')
         self.log_body.pack(fill='both', expand=True, padx=8, pady=(0, 8))
-        self.text = tk.Text(self.log_body, wrap='word', font=(UI_FONT, 10), height=6, relief='flat',
+        self.text = tk.Text(self.log_body, wrap='word', font=(UI_FONT, 10, 'bold'), height=6, relief='flat',
                             padx=10, pady=8, background=_theme_color(CODE_BG), foreground=_theme_color(CODE_TEXT),
                             insertbackground=_theme_color(CODE_TEXT), selectbackground=_theme_color(CODE_SELECT),
                             highlightthickness=1, highlightbackground=_theme_color(BORDER), borderwidth=0)
@@ -1327,7 +1400,7 @@ class App(ctk.CTk):
             text_color=TEXT_MUTED, justify='center', font=(UI_FONT, 10))
         self.welcome_note.grid(row=5, column=0, pady=(22, 8), padx=30)
         self.welcome_settings_button = _LocalizedCTkButton(
-            self.welcome_screen, text='⚙  Settings', width=118, height=36,
+            self.welcome_screen, text='⚙  Settings', width=132, height=36, anchor='center',
             fg_color=PANEL_BG, hover_color=BUTTON_HOVER, text_color=TEXT,
             border_width=1, border_color=BORDER, corner_radius=10,
             command=self._open_settings_dialog)
@@ -1364,6 +1437,8 @@ class App(ctk.CTk):
                                      highlightcolor=_theme_color(ACCENT))
                 elif role in ('canvas', 'native_frame'):
                     widget.configure(background=_theme_color(APP_BG))
+                elif role in ('panel_canvas', 'panel_frame'):
+                    widget.configure(background=_theme_color(PANEL_BG))
             except (tk.TclError, RuntimeError):
                 continue
 
@@ -1417,15 +1492,20 @@ class App(ctk.CTk):
             self._save()
 
     def _retranslate_widgets(self, root):
-        """Update widgets that were created from translatable source strings."""
+        """Refresh displayed strings without replacing their original English source."""
         try:
             source = getattr(root, '_hfe_i18n_source', None)
             if isinstance(source, str):
-                root.configure(text=tr(source))
-            for child in root.winfo_children():
-                self._retranslate_widgets(child)
+                root._hfe_i18n_retranslating = True
+                try:
+                    root.configure(text=tr(source))
+                finally:
+                    root._hfe_i18n_retranslating = False
+            children = root.winfo_children()
         except (tk.TclError, AttributeError, RuntimeError):
-            return
+            children = ()
+        for child in children:
+            self._retranslate_widgets(child)
 
     def _open_settings_dialog(self):
         dialog = ctk.CTkToplevel(self)
@@ -2381,7 +2461,7 @@ class App(ctk.CTk):
         self.header_project_label = _LocalizedCTkLabel(h, text='No project open', text_color=TEXT_MUTED,
                                                  font=(UI_FONT, 9))
         self.header_project_label.pack(side='left', padx=24)
-        _LocalizedCTkButton(h, text='⚙  Settings', width=112, height=34, fg_color=BUTTON_BG,
+        _LocalizedCTkButton(h, text='⚙  Settings', width=132, height=34, anchor='center', fg_color=BUTTON_BG,
                       hover_color=BUTTON_HOVER, text_color=TEXT,
                       command=self._open_settings_dialog).pack(side='right', padx=8)
         _LocalizedCTkButton(h, text='Open', width=68, height=30, fg_color=BUTTON_BG,
@@ -2697,7 +2777,7 @@ class App(ctk.CTk):
         self.v3v2_lib = tk.Listbox(g, height=6, exportselection=False, activestyle='none', relief='flat',
                                    borderwidth=0, highlightthickness=1, highlightbackground=_theme_color(BORDER), highlightcolor=_theme_color(ACCENT),
                                    background=_theme_color(FIELD_BG), foreground=_theme_color(TEXT), selectbackground=_theme_color(ACCENT),
-                                   selectforeground='#ffffff', font=(UI_FONT, 10))
+                                   selectforeground='#ffffff', font=(UI_FONT, 10, 'bold'))
         _tag_native_theme_widget(self.v3v2_lib, 'listbox')
         self.v3v2_lib.grid(row=0, column=0, sticky='nsew', padx=(0, 10))
         b = ttk.Frame(g)
@@ -3130,7 +3210,7 @@ class App(ctk.CTk):
                   style='Hint.TLabel').pack(anchor='w', pady=(2, 8))
         body = ttk.Frame(frame)
         body.pack(fill='both', expand=True)
-        view = tk.Text(body, wrap='none', font=(UI_FONT, 10), padx=8, pady=6,
+        view = tk.Text(body, wrap='none', font=(UI_FONT, 10, 'bold'), padx=8, pady=6,
                        background=_theme_color(CODE_BG), foreground=_theme_color(CODE_TEXT), insertbackground=_theme_color(CODE_TEXT),
                        selectbackground=_theme_color(CODE_SELECT), highlightthickness=1,
                        highlightbackground=_theme_color(BORDER), borderwidth=0)
@@ -4176,7 +4256,7 @@ def main(startup_project=None):
     app = App()
     for font_name in ('TkDefaultFont', 'TkTextFont', 'TkMenuFont', 'TkHeadingFont', 'TkCaptionFont', 'TkSmallCaptionFont'):
         try:
-            tkfont.nametofont(font_name, root=app).configure(family=UI_FONT)
+            tkfont.nametofont(font_name, root=app).configure(family=UI_FONT, weight='bold')
         except (tk.TclError, RuntimeError):
             pass
     if startup_project:

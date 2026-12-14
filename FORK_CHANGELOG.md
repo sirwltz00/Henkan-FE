@@ -1,3 +1,23 @@
+## v1.1.1 UI usability hotfix
+
+- Fixed live language switching so widgets keep their original English source text while
+  displaying translations. Repeated changes between English, Japanese, Indonesian, Spanish
+  and Simplified Chinese now translate from the stable source string instead of translating
+  an already translated label.
+- Added translations for the complete workspace navigation labels, including V3 → V2 and
+  PC Requirements.
+- Made the workspace navigation rail vertically scrollable so V3 → V2 and the lower pages
+  remain accessible on short windows and compact displays.
+- Added middle-button click-and-drag auto-scrolling to the shared scroll containers, alongside
+  the existing mouse-wheel rotation and Linux Button-4/Button-5 scrolling.
+- Center-aligned the Settings button labels in both the Welcome screen and workspace header.
+- Applied the bundled M PLUS 1p Bold face to standard UI controls for slightly stronger text
+  weight while retaining the same font family and sizes.
+- Fixed the Windows-specific font path expectation in the GUI startup regression test by using
+  `os.path.join()` instead of a hard-coded slash path.
+- Added regression checks for repeatable language switching, workspace navigation visibility,
+  middle-button scrolling, Settings alignment and the standard UI font weight.
+
 # Henkan Fan Edition (Henkan FE) — engineering changes
 
 ## v1.1.0 startup hotfix

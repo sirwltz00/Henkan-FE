@@ -114,3 +114,52 @@ def test_direct_customtkinter_text_widgets_are_retranslatable_after_language_cha
     assert "_LocalizedCTkLabel(" in source
     assert "_LocalizedCTkButton(" in source
     assert "_retranslate_widgets(self)" in source
+
+
+def test_language_refresh_preserves_original_source_strings_for_repeated_switches():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "gui.py").read_text(encoding="utf-8")
+    refresh = source.split("def _retranslate_widgets(self, root):", 1)[1].split("def _open_settings_dialog", 1)[0]
+    assert "root._hfe_i18n_retranslating = True" in refresh
+    assert "root.configure(text=tr(source))" in refresh
+    assert "root._hfe_i18n_retranslating = False" in refresh
+    # Configure wrappers must not replace the saved English lookup key during retranslation.
+    assert source.count("if not getattr(self, '_hfe_i18n_retranslating', False):") >= 6
+
+
+def test_sidebar_contains_v3v2_and_is_scrollable_on_short_windows():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "gui.py").read_text(encoding="utf-8")
+    nav = source.split("class NavigationPages", 1)[1].split("class ScrollFrame", 1)[0]
+    workspace = source.split("def _ui(self):", 1)[1].split("def _build_welcome_screen", 1)[0]
+    assert "self.nav_scroll = ScrollFrame(self.sidebar, background=PANEL_BG)" in nav
+    assert "self.nb.add(self._tab_v3v2(self.nb.page_area), '04   V3 → V2')" in workspace
+    assert "page.tkraise()" in nav
+
+
+def test_scroll_frames_support_middle_button_drag_and_standard_wheel():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "gui.py").read_text(encoding="utf-8")
+    scroll = source.split("class ScrollFrame", 1)[1].split("class Section", 1)[0]
+    assert "'<MouseWheel>'" in scroll
+    assert "'<Button-4>'" in scroll and "'<Button-5>'" in scroll
+    assert "'<Button-2>'" in scroll and "'<B2-Motion>'" in scroll
+    assert "'<ButtonRelease-2>'" in scroll
+    assert "self.canvas.yview_scroll(units, 'units')" in scroll
+
+
+def test_settings_buttons_are_center_aligned_and_standard_ui_font_is_bolder():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "gui.py").read_text(encoding="utf-8")
+    assert "text='⚙  Settings', width=132, height=36, anchor='center'" in source
+    assert "text='⚙  Settings', width=132, height=34, anchor='center'" in source
+    assert "kwargs['font'] = (font[0], font[1], 'bold')" in source
+
+
+def test_full_navigation_labels_have_translations_in_all_requested_languages():
+    from hfe_i18n import translate
+    labels = ["✦   Quick Start", "01   Convert", "02   Build singer DB",
+              "03   Pack & Install", "04   V3 → V2", "05   PC Requirements"]
+    for language in ("ja", "id", "es", "zh"):
+        for label in labels:
+            assert translate(label, language) != label, (language, label)

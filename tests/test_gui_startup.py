@@ -49,7 +49,7 @@ def test_main_initializes_theme_without_instance_self():
 
     main()
 
-    assert font_calls and all(item == {"family": "M PLUS 1p"} for item in font_calls)
+    assert font_calls and all(item == {"family": "M PLUS 1p", "weight": "bold"} for item in font_calls)
     assert calls == [
         ("appearance", "system"),
         ("theme", "blue"),

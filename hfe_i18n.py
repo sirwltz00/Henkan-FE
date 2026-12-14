@@ -118,6 +118,7 @@ _TRANSLATIONS = {
 
 _ADDITIONAL_TRANSLATIONS = {
     "ja": {
+        "✦   Quick Start": "✦ クイックスタート", "01   Convert": "01 変換", "02   Build singer DB": "02 シンガーDB作成", "03   Pack & Install": "03 パッケージとインストール", "04   V3 → V2": "04 V3 → V2", "05   PC Requirements": "05 PC要件",
         "⚙  Settings": "⚙  設定", "Henkan FE Settings": "Henkan FE 設定", "Create Henkan FE Project": "Henkan FE プロジェクトを作成",
         "Open Henkan FE Project": "Henkan FE プロジェクトを開く", "Custom accent color": "カスタムアクセントカラー",
         "Custom color…": "カスタムカラー…",
@@ -134,6 +135,7 @@ _ADDITIONAL_TRANSLATIONS = {
         "Ready": "準備完了", "No project open": "プロジェクトが開かれていません",
     },
     "id": {
+        "✦   Quick Start": "✦ Mulai Cepat", "01   Convert": "01 Konversi", "02   Build singer DB": "02 Buat DB Singer", "03   Pack & Install": "03 Kemas & Instal", "04   V3 → V2": "04 V3 → V2", "05   PC Requirements": "05 Persyaratan PC",
         "⚙  Settings": "⚙  Pengaturan", "Henkan FE Settings": "Pengaturan Henkan FE", "Create Henkan FE Project": "Buat Proyek Henkan FE",
         "Open Henkan FE Project": "Buka Proyek Henkan FE", "Custom accent color": "Warna aksen khusus",
         "Custom color…": "Warna khusus…",
@@ -150,6 +152,7 @@ _ADDITIONAL_TRANSLATIONS = {
         "No project open": "Tidak ada proyek terbuka",
     },
     "es": {
+        "✦   Quick Start": "✦ Inicio rápido", "01   Convert": "01 Convertir", "02   Build singer DB": "02 Crear DB de cantante", "03   Pack & Install": "03 Empaquetar e instalar", "04   V3 → V2": "04 V3 → V2", "05   PC Requirements": "05 Requisitos del PC",
         "⚙  Settings": "⚙  Ajustes", "Henkan FE Settings": "Ajustes de Henkan FE", "Create Henkan FE Project": "Crear proyecto de Henkan FE",
         "Open Henkan FE Project": "Abrir proyecto de Henkan FE", "Custom accent color": "Color de énfasis personalizado",
         "Custom color…": "Color personalizado…",
@@ -166,6 +169,7 @@ _ADDITIONAL_TRANSLATIONS = {
         "No project open": "No hay ningún proyecto abierto",
     },
     "zh": {
+        "✦   Quick Start": "✦ 快速开始", "01   Convert": "01 转换", "02   Build singer DB": "02 构建歌手数据库", "03   Pack & Install": "03 打包与安装", "04   V3 → V2": "04 V3 → V2", "05   PC Requirements": "05 电脑要求",
         "⚙  Settings": "⚙  设置", "Henkan FE Settings": "Henkan FE 设置", "Create Henkan FE Project": "创建 Henkan FE 项目",
         "Open Henkan FE Project": "打开 Henkan FE 项目", "Custom accent color": "自定义强调色",
         "Custom color…": "自定义颜色…",
