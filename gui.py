@@ -1212,7 +1212,7 @@ class App(ctk.CTk):
         except (AttributeError, tk.TclError):
             pass
 
-    def _apply_appearance_mode(self, mode, save=True):
+    def _set_appearance_preference(self, mode, save=True):
         mode = normalize_appearance_mode(mode)
         self.appearance_mode_var.set(mode)
         ctk.set_appearance_mode(mode)
@@ -1245,7 +1245,7 @@ class App(ctk.CTk):
         ctk.CTkButton(buttons, text='Cancel', fg_color=BUTTON_BG, hover_color=BUTTON_HOVER,
                       text_color=TEXT, command=dialog.destroy, width=110).pack(side='right', padx=(8, 0))
         def apply():
-            self._apply_appearance_mode(mode.get())
+            self._set_appearance_preference(mode.get())
             dialog.destroy()
         ctk.CTkButton(buttons, text='Apply', fg_color=ACCENT, hover_color=ACCENT_HOVER,
                       command=apply, width=110).pack(side='right')
@@ -1414,7 +1414,7 @@ class App(ctk.CTk):
                     pass
             settings = project.resolve_settings()
             project_mode = stored_appearance_mode(settings, self.appearance_mode_var.get())
-            self._apply_appearance_mode(project_mode, save=False)
+            self._set_appearance_preference(project_mode, save=False)
             for key, value in settings.items():
                 if key in PROJECT_SAVED:
                     try:

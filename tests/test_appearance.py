@@ -44,3 +44,34 @@ def test_project_rejects_unknown_appearance_mode(tmp_path, mode):
     project.project_file.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(ProjectError, match="appearance mode"):
         load_project(project.project_file)
+
+def test_app_does_not_override_customtkinter_internal_appearance_method():
+    """App must leave CTk._apply_appearance_mode intact during root construction."""
+    import ast
+    from pathlib import Path
+
+    gui_path = Path(__file__).resolve().parents[1] / "gui.py"
+    tree = ast.parse(gui_path.read_text(encoding="utf-8"))
+    app_class = next(
+        node for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "App"
+    )
+    method_names = {
+        node.name for node in app_class.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+    # CustomTkinter calls this method inside CTk.__init__ before App.__init__
+    # has created appearance_mode_var. Defining it on App shadows CTk's method.
+    assert "_apply_appearance_mode" not in method_names
+    assert "_set_appearance_preference" in method_names
+
+
+def test_theme_preference_call_sites_use_non_conflicting_method():
+    from pathlib import Path
+
+    gui_source = (Path(__file__).resolve().parents[1] / "gui.py").read_text(encoding="utf-8")
+    assert "self._set_appearance_preference(mode.get())" in gui_source
+    assert "self._set_appearance_preference(project_mode, save=False)" in gui_source
+    assert "self._apply_appearance_mode(" not in gui_source
+

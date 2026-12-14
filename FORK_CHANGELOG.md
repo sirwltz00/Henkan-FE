@@ -178,3 +178,11 @@ voicebank recordings with generated speech.
 - EVEC patching preflights both files before modifying either, preventing a missing second file from leaving the first file partially patched.
 - Added regression tests for `.tree`-before-`.dat`, changing file sizes, and missing-artifact safety.
 
+## 1.1.0 startup compatibility hotfix
+
+- Renamed Henkan FE's application-level appearance preference handler so it no longer
+  shadows CustomTkinter's internal `_apply_appearance_mode()` color-resolution method.
+- Preserved CustomTkinter's inherited implementation during `CTk` construction, when
+  the root window applies its initial foreground color before HFE variables exist.
+- Added regression tests to prevent future collisions with the internal method name and
+  to verify the appearance-setting call sites use the renamed handler.
