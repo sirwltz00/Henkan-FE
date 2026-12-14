@@ -1,6 +1,7 @@
 """GUI entry-point smoke tests that do not require CustomTkinter or a display."""
 
 import ast
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -52,7 +53,7 @@ def test_main_initializes_theme_without_instance_self():
     assert calls == [
         ("appearance", "system"),
         ("theme", "blue"),
-        ("register-fonts", "/app/assets/fonts"),
+        ("register-fonts", os.path.join("/app", "assets", "fonts")),
         "app-created",
         "mainloop",
     ]
