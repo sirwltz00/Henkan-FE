@@ -38,6 +38,9 @@ def _self_test():
             os.path.join(root, "assets", "brand", "henkan-icon-128.png"),
             os.path.join(root, "assets", "brand", "henkan-icon.ico"),
             os.path.join(root, "assets", "brand", "henkan-wordmark-dark.png"),
+            os.path.join(root, "assets", "fonts", "MPLUS1p-Regular.ttf"),
+            os.path.join(root, "assets", "fonts", "MPLUS1p-Bold.ttf"),
+            os.path.join(root, "assets", "fonts", "OFL.txt"),
         )
         missing = [path for path in required if not os.path.isfile(path)]
         if missing:
@@ -49,7 +52,7 @@ def _self_test():
             "SELF-TEST PASSED\n"
             "Frozen GUI imports: customtkinter, numpy, gui, u2v, "
             "v3v2.convert, v3v2.install\n"
-            "Bundled V3/V2 JSON resources and Henkan FE brand assets: present\n"
+            "Bundled V3/V2 JSON resources, brand assets and M PLUS 1p UI font: present\n"
             "PyInstaller runtime directory: " + root
         )
         return 0

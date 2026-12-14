@@ -15,10 +15,17 @@ rem the Microsoft Store's "python" stand-in is on PATH even with no Python insta
 %PY% -c "import sys" >nul 2>nul || goto nopython
 
 rem Henkan FE's packages; installed here on first run, so nobody has to type pip.
-%PY% -c "import numpy, tkinter" >nul 2>nul && goto run
+%PY% -c "import numpy, tkinter" >nul 2>nul && goto fonts
 echo Henkan FE's Python packages are missing: installing them now (one time only)...
 %PY% -m pip install -r requirements.txt
 if errorlevel 1 goto nopip
+
+:fonts
+if exist assets\fonts\MPLUS1p-Regular.ttf goto run
+if exist tools\fetch_ui_fonts.py (
+    echo Preparing the Japanese-capable M PLUS 1p interface font...
+    %PY% tools\fetch_ui_fonts.py
+)
 
 :run
 start "" %PYW% gui.py

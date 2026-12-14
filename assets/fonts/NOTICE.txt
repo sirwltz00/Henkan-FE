@@ -1,0 +1,5 @@
+Henkan FE interface font: M PLUS 1p Regular and Bold.
+Copyright belongs to the M PLUS Fonts Project contributors.
+Distributed under the SIL Open Font License, Version 1.1.
+Official source and complete license: https://github.com/google/fonts/tree/main/ofl/mplus1p
+Run `python tools/fetch_ui_fonts.py --required` to fetch pinned font files for source use and packaging.

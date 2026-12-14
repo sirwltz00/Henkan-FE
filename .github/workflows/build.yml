@@ -37,6 +37,9 @@ jobs:
       - name: Run regression tests
         run: python -m pytest -q
 
+      - name: Fetch pinned M PLUS 1p UI font
+        run: python tools/fetch_ui_fonts.py --required
+
       - name: Build Henkan FE windowed application
         shell: pwsh
         run: |
@@ -46,6 +49,7 @@ jobs:
           $idTables = (Resolve-Path "v3v2/idtables.json").Path
           $v2JapaneseUnits = (Resolve-Path "v3v2/v2_japanese_units.json").Path
           $brandAssets = (Resolve-Path "assets/brand").Path
+          $uiFonts = (Resolve-Path "assets/fonts").Path
           $appIcon = (Resolve-Path "assets/brand/henkan-icon.ico").Path
           python -m PyInstaller --clean --noconfirm --onedir --windowed --name HenkanFE `
             --icon "$appIcon" `
@@ -55,6 +59,7 @@ jobs:
             --add-data "$idTables;v3v2" `
             --add-data "$v2JapaneseUnits;v3v2" `
             --add-data "$brandAssets;assets/brand" `
+            --add-data "$uiFonts;assets/fonts" `
             henkan_app.py
           if ($LASTEXITCODE -ne 0) {
             throw "PyInstaller GUI build failed ($LASTEXITCODE)."

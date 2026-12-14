@@ -29,6 +29,8 @@ def test_main_initializes_theme_without_instance_self():
         def mainloop(self):
             calls.append("mainloop")
 
+    font_calls = []
+    fake_font = SimpleNamespace(configure=lambda **kwargs: font_calls.append(kwargs))
     namespace = {
         "ctk": SimpleNamespace(
             set_appearance_mode=lambda mode: calls.append(("appearance", mode)),
@@ -36,14 +38,21 @@ def test_main_initializes_theme_without_instance_self():
         ),
         "sys": SimpleNamespace(platform="linux"),
         "App": FakeApp,
+        "register_app_fonts": lambda path: calls.append(("register-fonts", path)),
+        "ROOT": "/app",
+        "os": __import__("os"),
+        "tkfont": SimpleNamespace(nametofont=lambda _name, root=None: fake_font),
+        "UI_FONT": "M PLUS 1p",
     }
     main = _load_main(namespace)
 
     main()
 
+    assert font_calls and all(item == {"family": "M PLUS 1p"} for item in font_calls)
     assert calls == [
         ("appearance", "system"),
         ("theme", "blue"),
+        ("register-fonts", "/app/assets/fonts"),
         "app-created",
         "mainloop",
     ]
@@ -63,6 +72,7 @@ def test_main_opens_requested_project_after_app_creation():
         def mainloop(self):
             calls.append("mainloop")
 
+    fake_font = SimpleNamespace(configure=lambda **_kwargs: None)
     namespace = {
         "ctk": SimpleNamespace(
             set_appearance_mode=lambda _mode: None,
@@ -70,6 +80,11 @@ def test_main_opens_requested_project_after_app_creation():
         ),
         "sys": SimpleNamespace(platform="linux"),
         "App": FakeApp,
+        "register_app_fonts": lambda _path: None,
+        "ROOT": "/app",
+        "os": __import__("os"),
+        "tkfont": SimpleNamespace(nametofont=lambda _name, root=None: fake_font),
+        "UI_FONT": "M PLUS 1p",
     }
     main = _load_main(namespace)
 

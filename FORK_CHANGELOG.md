@@ -186,3 +186,23 @@ voicebank recordings with generated speech.
   the root window applies its initial foreground color before HFE variables exist.
 - Added regression tests to prevent future collisions with the internal method name and
   to verify the appearance-setting call sites use the renamed handler.
+
+## v1.1.1 — UI polish and application preferences
+
+### UI and accessibility
+- Added the Japanese-capable M PLUS 1p Regular/Bold interface font (SIL Open Font License 1.1) with application-scoped font registration.
+- Applied the bundled font to CustomTkinter controls and Tk named fonts to avoid depending on the system default when the bundled face is available; removed remaining Yu Gothic UI / Consolas overrides.
+- Standardized default control text colors on Light/Dark theme-aware pairs and set explicit disabled-state text colors for buttons, checkboxes, combo boxes and option menus to improve Light-mode readability.
+- Refined control sizing, font weight, corner radii, and settings layout while retaining the existing CustomTkinter 5.x stack.
+- Routed direct CustomTkinter labels and buttons through localization-aware wrappers so the Welcome screen, workspace header and settings dialogs refresh when the language changes.
+
+### Application-wide settings
+- Moved appearance preferences out of New Project and `.hpf` project settings into the app-wide Settings dialog.
+- Added Light, Dark, and System appearance modes.
+- Added eight accent-color swatches and a custom HSV picker with a draggable marker and RGB/HEX entry.
+- Added interface language selection for English, Japanese, Indonesian, Spanish, and Simplified Chinese; unknown technical strings fall back to English.
+- Added Settings entry points to the Welcome screen and main workspace header.
+
+### Packaging
+- Added pinned M PLUS 1p font fetching and bundled fonts/license in Windows PyInstaller builds.
+- Added source-launch font preparation and frozen-build font integrity checks.

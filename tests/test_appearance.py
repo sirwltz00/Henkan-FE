@@ -67,11 +67,23 @@ def test_app_does_not_override_customtkinter_internal_appearance_method():
     assert "_set_appearance_preference" in method_names
 
 
-def test_theme_preference_call_sites_use_non_conflicting_method():
+def test_theme_preference_call_sites_are_application_wide():
     from pathlib import Path
 
     gui_source = (Path(__file__).resolve().parents[1] / "gui.py").read_text(encoding="utf-8")
-    assert "self._set_appearance_preference(mode.get())" in gui_source
-    assert "self._set_appearance_preference(project_mode, save=False)" in gui_source
+    assert "reverse_appearance.get(mode_var.get(), 'System')" in gui_source
+    assert "self._set_appearance_preference(project_mode" not in gui_source
     assert "self._apply_appearance_mode(" not in gui_source
+    assert "Appearance, accent colour and UI language are application-wide preferences." in gui_source
+
+
+def test_new_project_and_project_save_do_not_store_app_preferences():
+    from pathlib import Path
+
+    gui_source = (Path(__file__).resolve().parents[1] / "gui.py").read_text(encoding="utf-8")
+    assert "appearance_mode" not in gui_source.split("def _save_project(self):", 1)[1].split("def _close(self):", 1)[0]
+    new_project = gui_source.split("def _new_project_dialog(self):", 1)[1].split("def _open_project_dialog(self):", 1)[0]
+    assert "appearance_mode" not in new_project
+    assert "accent_color" not in new_project
+    assert "language_var" not in new_project
 

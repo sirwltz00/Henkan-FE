@@ -541,3 +541,6 @@ redistribute Yamaha's developer kit or anything made from VOCALOID's own voice d
 
 MIT, see [LICENSE](LICENSE). VOCALOID is a trademark of Yamaha Corporation; this project is not affiliated
 with or endorsed by Yamaha. UTAU is by Ameya/Ayame. Teto is a chimera. Nobody here is affiliated with anybody.
+## Appearance and language
+
+Interface preferences are application-wide and are stored outside `.hpf` projects. Open **Settings** from the top-right of the Welcome screen or workspace to choose Light, Dark, or System appearance; choose an accent-color preset or create a custom color using the draggable HSV field and RGB/HEX inputs; and select English, Japanese, Indonesian, Spanish, or Simplified Chinese. The interface uses M PLUS 1p Regular/Bold for Latin and Japanese text under the SIL Open Font License 1.1. Windows builds bundle the fonts; running from source attempts to fetch the pinned font files with `tools/fetch_ui_fonts.py`.
